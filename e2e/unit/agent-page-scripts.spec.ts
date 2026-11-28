@@ -4,14 +4,17 @@ import {
   FocusResult,
   KeydownResult,
   KeydownWatchResult,
+  LocatorDescriptor,
   PrepareResult,
   ProbeResult,
   SelectResult,
   SnapshotResult,
   ValueResult,
   elementStateScript,
+  focusScript,
   keydownPreventedScript,
   prepareActionScript,
+  selectScript,
   snapshotScript,
   watchKeydownScript
 } from '../../src/main/agent/page-scripts'
@@ -81,4 +84,57 @@ test('elementStateScript embeds its arguments as JSON literals', () => {
   expect(s).toContain(JSON.stringify(evil))
   expect(() => new Function(s)).not.toThrow()
   expect(elementStateScript({ ref: 'e3' })).toContain('const VALUE_EQUALS = null;')
+})
+
+test('LocatorDescriptor: count -1 and a css-only descriptor are accepted; over-long strings are rejected', () => {
+  const min = { cssCount: -1, inFrame: false, isPassword: false }
+  expect(LocatorDescriptor.safeParse(min).success).toBe(true)
+  expect(LocatorDescriptor.safeParse({ ...min, css: '#x', cssCount: 1 }).success).toBe(true)
+  const full = {
+    ...min,
+    testId: { attr: 'data-testid', value: 'save', count: -1 },
+    role: { role: 'button', name: 'Save', count: -1 },
+    label: { text: 'Note', count: 2 },
+    placeholder: { text: 'Search', count: 1 },
+    text: { text: 'Hello', count: 1 },
+    css: 'body > div:nth-of-type(1)'
+  }
+  expect(LocatorDescriptor.safeParse(full).success).toBe(true)
+  for (const bad of [
+    { ...min, css: 'x'.repeat(501) },
+    { ...min, role: { role: 'r'.repeat(41), name: 'x', count: 1 } },
+    { ...min, role: { role: 'button', name: 'n'.repeat(201), count: 1 } },
+    { ...min, label: { text: 'l'.repeat(201), count: 1 } },
+    { ...min, text: { text: 't'.repeat(201), count: 1 } },
+    { ...min, testId: { attr: 'data-qa', value: 'x', count: 1 } },
+    { ...min, cssCount: 1.5 },
+    { inFrame: false, isPassword: false }
+  ])
+    expect(LocatorDescriptor.safeParse(bad).success, JSON.stringify(bad).slice(0, 80)).toBe(false)
+})
+
+test('a bad descriptor drops loc, never the action result (finding 3)', () => {
+  const ok = { ok: true, x: 1, y: 2, isPassword: false, editable: false }
+  const good = PrepareResult.parse({ ...ok, loc: { css: '#a', cssCount: 1, inFrame: false, isPassword: false } })
+  expect(good.ok && good.loc?.css).toBe('#a')
+  const bad = PrepareResult.parse({ ...ok, loc: { css: 'x'.repeat(501), cssCount: 1, inFrame: false, isPassword: false } })
+  expect(bad.ok && bad.loc).toBeUndefined()
+  expect(FocusResult.parse({ ok: true, loc: 'nope' })).toEqual({ ok: true, loc: undefined })
+  expect(SelectResult.safeParse({ ok: true, selected: ['a'] }).success).toBe(true)
+  const st = ElementStateResult.parse({ found: true, visible: true, enabled: true, checked: null, isPassword: false, loc: { cssCount: 1 } })
+  expect(st.found && st.loc).toBeUndefined()
+})
+
+test('action scripts describe the target inside try/catch, before acting', () => {
+  for (const s of [
+    prepareActionScript({ ref: 'e1' }, { force: false, needEditable: false }),
+    focusScript({ ref: 'e1' }),
+    selectScript({ ref: 'e1' }, ['a']),
+    elementStateScript({ ref: 'e1' })
+  ]) {
+    expect(s).toContain('try { loc = describeEl(')
+    expect(() => new Function(s)).not.toThrow()
+  }
+  const prep = prepareActionScript({ ref: 'e1' }, { force: false, needEditable: false })
+  expect(prep.indexOf('describeEl(el)')).toBeLessThan(prep.indexOf('scrollIntoView'))
 })

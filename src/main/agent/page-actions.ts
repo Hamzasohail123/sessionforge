@@ -53,7 +53,8 @@ export function withSignal<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
 export async function runInPage<T>(
   wc: WebContents,
   code: string,
-  schema: z.ZodType<T>,
+  // Input unknown: schemas may transform or catch (an invalid loc becomes undefined)
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
   opts: { signal: AbortSignal; timeoutMs?: number; name: string }
 ): Promise<T> {
   if (wc.isDestroyed()) throw new AgentError('no_tab', 'The tab was closed.')

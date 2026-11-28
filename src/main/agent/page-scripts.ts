@@ -24,8 +24,38 @@ export const ScriptFail = z.object({
   pageText: z.string().max(2000).optional()
 })
 
+/**
+ * Where an element is, for the generated Playwright spec (launch design §1.4, impl-plan findings 2 and 3).
+ * Candidates are computed lazily in chooseLocator order and stop at the first unique one. `count` and
+ * `cssCount` are matches in the top document plus open shadow roots, over-counted on purpose; -1 means
+ * the bounded walk ran out before the count finished (never treated as unique).
+ */
+export const LocatorDescriptor = z.object({
+  testId: z
+    .object({ attr: z.enum(['data-testid', 'data-test-id', 'data-test']), value: z.string().max(200), count: z.number().int() })
+    .optional(),
+  role: z.object({ role: z.string().max(40), name: z.string().max(200), count: z.number().int() }).optional(),
+  label: z.object({ text: z.string().max(200), count: z.number().int() }).optional(),
+  placeholder: z.object({ text: z.string().max(200), count: z.number().int() }).optional(),
+  text: z.object({ text: z.string().max(200), count: z.number().int() }).optional(),
+  css: z.string().max(500).optional(),
+  cssCount: z.number().int(),
+  inFrame: z.boolean(),
+  isPassword: z.boolean()
+})
+export type LocatorDescriptor = z.infer<typeof LocatorDescriptor>
+/** A descriptor that fails its schema is dropped, never the action result (finding 3). */
+const OptionalLoc = LocatorDescriptor.optional().catch(undefined)
+
 export const PrepareResult = z.union([
-  z.object({ ok: z.literal(true), x: Coord, y: Coord, isPassword: z.boolean(), editable: z.boolean() }),
+  z.object({
+    ok: z.literal(true),
+    x: Coord,
+    y: Coord,
+    isPassword: z.boolean(),
+    editable: z.boolean(),
+    loc: OptionalLoc
+  }),
   ScriptFail
 ])
 export const SnapshotResult = z.object({
@@ -37,10 +67,10 @@ export const SnapshotResult = z.object({
   visited: z.number().int().min(0)
 })
 export const SelectResult = z.union([
-  z.object({ ok: z.literal(true), selected: z.array(z.string().max(500)).max(50) }),
+  z.object({ ok: z.literal(true), selected: z.array(z.string().max(500)).max(50), loc: OptionalLoc }),
   ScriptFail
 ])
-export const FocusResult = z.union([z.object({ ok: z.literal(true) }), ScriptFail])
+export const FocusResult = z.union([z.object({ ok: z.literal(true), loc: OptionalLoc }), ScriptFail])
 export const ProbeResult = z.boolean()
 export const ValueResult = z.object({ value: z.string().max(10_000), isPassword: z.boolean() })
 export const KeydownWatchResult = z.literal(true)
@@ -49,7 +79,6 @@ export const KeydownResult = z.boolean().nullable()
 /**
  * assert element (launch design §1.4). States follow Playwright's definitions. value and valueMatches
  * exist only for input, textarea and select; a password field never returns its value.
- * (FEAT-003 adds `loc: LocatorDescriptor.optional()` to the found variant.)
  */
 export const ElementStateResult = z.union([
   z.object({ found: z.literal(false), reason: z.enum(['not_found', 'stale_ref', 'invalid_selector']).optional() }),
@@ -60,7 +89,8 @@ export const ElementStateResult = z.union([
     checked: z.boolean().nullable(),
     isPassword: z.boolean(),
     value: z.string().max(2000).optional(),
-    valueMatches: z.boolean().optional()
+    valueMatches: z.boolean().optional(),
+    loc: OptionalLoc
   })
 ])
 
@@ -113,19 +143,7 @@ const nameOf = (el) => {
   if (!n.trim() && tag === 'input' && ['submit', 'button', 'reset'].includes(inputType(el))) n = el.value || '';
   return clean(n, 80);
 };
-`
-
-export function snapshotScript(opts: { base: number; interactiveOnly: boolean; maxChars: number }): string {
-  return String.raw`(() => {
-const BASE = ${JSON.stringify(opts.base)}; const ONLY = ${JSON.stringify(opts.interactiveOnly)};
-const MAX_CHARS = ${JSON.stringify(opts.maxChars)}; const MAX_LINES = 1500; const MAX_VISIT = 20000;
-if (!window.__sfAgent) window.__sfAgent = { ids: new WeakMap(), refs: new Map(), next: BASE };
-${COMMON}
-const refOf = (el) => { let r = st.ids.get(el); if (!r) { r = 'e' + st.next++; st.ids.set(el, r); st.refs.set(r, new WeakRef(el)) } return r };
-const q = (s) => JSON.stringify(s);
-const SKIP = new Set(['script', 'style', 'noscript', 'template', 'head', 'meta', 'link', 'title']);
 const INTERACTIVE = new Set(['link', 'button', 'textbox', 'searchbox', 'spinbutton', 'checkbox', 'radio', 'slider', 'combobox', 'listbox', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option']);
-const LANDMARK = new Set(['navigation', 'main', 'banner', 'contentinfo', 'complementary', 'form', 'dialog', 'alertdialog', 'alert', 'status', 'region', 'search']);
 const IMPLICIT = { nav: 'navigation', main: 'main', header: 'banner', footer: 'contentinfo', aside: 'complementary', form: 'form', dialog: 'dialog', button: 'button', summary: 'button', textarea: 'textbox' };
 const roleOf = (el) => {
   const explicit = (el.getAttribute('role') || '').trim().split(/\s+/)[0];
@@ -149,6 +167,201 @@ const roleOf = (el) => {
   if (el.isContentEditable && el.hasAttribute('contenteditable')) return 'textbox';
   return null;
 };
+// ---- locator descriptor for the generated Playwright spec (launch design §1.4, impl-plan findings 1-3)
+const norm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+const idRefs = (el, ids) => {
+  const root = el.getRootNode(); const out = [];
+  for (const id of String(ids).split(/\s+/)) { if (!id) continue; const t = root.getElementById ? root.getElementById(id) : el.ownerDocument.getElementById(id); if (t) out.push(t) }
+  return out;
+};
+/** Playwright's role: explicit role attribute or native implicit role; never the contenteditable branch of roleOf. */
+const pwRole = (el) => {
+  const ex = (el.getAttribute('role') || '').trim();
+  if (ex) return ex.split(/\s+/)[0].toLowerCase();
+  const tag = el.localName;
+  if (tag === 'summary') return null;
+  if (tag === 'input') {
+    const t = String(el.type || 'text').toLowerCase();
+    if (el.hasAttribute('list') && ['search', 'email', 'tel', 'text', 'url', ''].includes(t)) return 'combobox';
+    if (t === 'file') return 'button';
+  }
+  const r = roleOf(el);
+  if (r === 'textbox' && tag !== 'input' && tag !== 'textarea') return null;
+  return r;
+};
+/** Playwright's accessible name (1.56 order), and whether it came from the element's content. */
+const pwNameOf = (el) => {
+  const lb = el.getAttribute('aria-labelledby');
+  if (lb) { const n = norm(idRefs(el, lb).map((r) => r.textContent).join(' ')); if (n) return { name: n, content: false } }
+  const al = norm(el.getAttribute('aria-label')); if (al) return { name: al, content: false };
+  if (el.labels && el.labels.length) { const n = norm(Array.from(el.labels).map((l) => l.textContent).join(' ')); if (n) return { name: n, content: false } }
+  const tag = el.localName;
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+    const t = norm(el.getAttribute('title')); if (t) return { name: t, content: false };
+    const p = norm(el.getAttribute('placeholder')); if (p) return { name: p, content: false };
+    if (tag === 'input' && ['submit', 'button', 'reset'].includes(inputType(el))) return { name: norm(el.value), content: false };
+    return { name: '', content: false };
+  }
+  const c = norm(el.textContent); if (c) return { name: c, content: true };
+  return { name: norm(el.getAttribute('title')), content: false };
+};
+const COMPLEX_CONTENT = 'img,svg,[aria-label],[aria-labelledby],[aria-hidden],[hidden],slot,input,select,textarea';
+const hasShadowInside = (el) => { if (el.shadowRoot) return true; for (const d of el.querySelectorAll('*')) if (d.shadowRoot) return true; return false };
+/** Content names are offered only when they are plain text, so Playwright computes the same name. */
+const plainContent = (el) => !el.querySelector(COMPLEX_CONTENT) && !hasShadowInside(el) && norm(el.innerText) === norm(el.textContent);
+const LABELABLE = ['button', 'meter', 'output', 'progress', 'select', 'textarea', 'input'];
+/** The texts Playwright's getByLabel matches for an element, in its priority order. */
+const labelTexts = (e) => {
+  const lb = e.getAttribute('aria-labelledby');
+  if (lb !== null) { const refs = idRefs(e, lb); if (refs.length) return refs.map((r) => norm(r.textContent)) }
+  const al = e.getAttribute('aria-label'); if (al !== null && al.trim()) return [norm(al)];
+  if (LABELABLE.includes(e.localName) && !(e.localName === 'input' && e.type === 'hidden') && e.labels) return Array.from(e.labels).map((l) => norm(l.textContent));
+  return [];
+};
+/** Every label text of any source (over-counts on purpose). */
+const anyLabelTexts = (e) => {
+  const out = [];
+  const lb = e.getAttribute('aria-labelledby');
+  if (lb) { const refs = idRefs(e, lb); for (const r of refs) out.push(norm(r.textContent)); out.push(norm(refs.map((r) => r.textContent).join(' '))) }
+  const al = e.getAttribute('aria-label'); if (al) out.push(norm(al));
+  if (e.labels) for (const l of e.labels) out.push(norm(l.textContent));
+  return out;
+};
+const cssPath = (el) => {
+  const root = el.getRootNode();
+  const tagSel = (t) => (/^[a-z][a-z0-9-]*$/i.test(t) ? t : CSS.escape(t));
+  const uniqueId = (e) => {
+    const id = e.getAttribute('id');
+    if (!id || !/^[A-Za-z][\w-]*$/.test(id)) return null;
+    try { return root.querySelectorAll('#' + id).length === 1 ? '#' + id : null } catch (x) { return null }
+  };
+  const parts = []; let e = el;
+  while (e && e.nodeType === 1) {
+    const u = uniqueId(e); if (u) { parts.unshift(u); break }
+    const tag = e.localName;
+    if (tag === 'body' || tag === 'html') { parts.unshift(tag); break }
+    let n = 1; for (let s = e.previousElementSibling; s; s = s.previousElementSibling) if (s.localName === tag) n++;
+    parts.unshift(tagSel(tag) + ':nth-of-type(' + n + ')');
+    e = e.parentElement;
+  }
+  return parts.join(' > ');
+};
+/**
+ * Bounded: one walk over the top document and open shadow roots, at most 20 000 elements and 150 ms
+ * (checked every 256 elements). Counts not finished are -1. Candidates stop at the first unique one.
+ */
+const describeEl = (el) => {
+  const t0 = performance.now(); const CAP = 20000; const BUDGET_MS = 150;
+  const inFrame = el.ownerDocument !== document;
+  const out = { cssCount: -1, inFrame, isPassword: isPassword(el) };
+  let all = null; let spent = false;
+  const late = () => { if (performance.now() - t0 > BUDGET_MS) spent = true; return spent };
+  const collect = () => {
+    if (all !== null) return all;
+    const els = []; const roots = [document]; let n = 0;
+    for (let i = 0; i < roots.length && !spent; i++) {
+      const w = document.createTreeWalker(roots[i], NodeFilter.SHOW_ELEMENT);
+      for (let e = w.nextNode(); e; e = w.nextNode()) {
+        if (++n > CAP || ((n & 255) === 0 && late())) { spent = true; break }
+        els.push(e);
+        if (e.shadowRoot) roots.push(e.shadowRoot);
+      }
+    }
+    all = spent ? false : { els, roots };
+    return all;
+  };
+  const count = (pred) => {
+    if (spent) return -1;
+    const a = collect(); if (!a) return -1;
+    let c = 0; let i = 0;
+    for (const e of a.els) {
+      if ((++i & 255) === 0 && late()) return -1;
+      if (pred(e)) c++;
+    }
+    return late() ? -1 : c;
+  };
+  const unique = (cand) => !!cand && cand.count === 1;
+  if (!inFrame) {
+    for (const attr of ['data-testid', 'data-test-id', 'data-test']) {
+      const v = el.getAttribute(attr);
+      if (v !== null && v !== '' && v.length <= 200) { out.testId = { attr, value: v, count: count((e) => e.getAttribute(attr) === v) }; break }
+    }
+    if (!unique(out.testId)) {
+      const role = pwRole(el);
+      const offer = role && (INTERACTIVE.has(role) || role === 'heading') && /^[a-z]+$/.test(role) &&
+        !(el.localName === 'input' && el.hasAttribute('list')) && !el.closest('[aria-hidden="true"]');
+      if (offer) {
+        const pn = pwNameOf(el);
+        if (pn.name && pn.name.length <= 200 && (!pn.content || plainContent(el))) {
+          const name = pn.name;
+          const roleHit = (e) => roleOf(e) === role || pwRole(e) === role || (e.getAttribute('role') || '').toLowerCase().split(/\s+/).includes(role);
+          const nameHit = (e) => {
+            if (e.querySelector(COMPLEX_CONTENT) || e.shadowRoot) return true;
+            const srcs = anyLabelTexts(e);
+            srcs.push(norm(e.textContent), norm(e.getAttribute('title')), norm(e.getAttribute('placeholder')), norm(e.getAttribute('alt')));
+            if (e.localName === 'input') srcs.push(norm(e.value));
+            return srcs.includes(name);
+          };
+          out.role = { role, name, count: count((e) => roleHit(e) && nameHit(e)) };
+        }
+      }
+    }
+    if (!unique(out.testId) && !unique(out.role)) {
+      const lt = labelTexts(el).find((t) => t);
+      if (lt && lt.length <= 200) {
+        out.label = { text: lt, count: count((e) => (e.hasAttribute('aria-labelledby') || e.hasAttribute('aria-label') || (e.labels && e.labels.length > 0)) && anyLabelTexts(e).includes(lt)) };
+      }
+    }
+    if (!unique(out.testId) && !unique(out.role) && !unique(out.label)) {
+      const p = el.getAttribute('placeholder');
+      if (p && p === norm(p) && p.length <= 200) out.placeholder = { text: p, count: count((e) => e.hasAttribute('placeholder') && norm(e.getAttribute('placeholder')) === p) };
+    }
+    if (!unique(out.testId) && !unique(out.role) && !unique(out.label) && !unique(out.placeholder)) {
+      const tag = el.localName;
+      const t = norm(el.textContent);
+      const innermost = !Array.from(el.children).some((c) => norm(c.textContent) === t);
+      if (!['input', 'textarea', 'select', 'option'].includes(tag) && t.length >= 1 && t.length <= 80 && innermost && !el.shadowRoot) {
+        const maxLen = 20 * t.length + 20;
+        out.text = {
+          text: t,
+          count: count((e) => {
+            if (e.localName === 'input') { const ty = String(e.type || '').toLowerCase(); return (ty === 'submit' || ty === 'button' || ty === 'reset') && norm(e.value) === t }
+            const raw = e.textContent || '';
+            if (raw.length > maxLen || norm(raw) !== t) return false;
+            for (const c of e.children) if (norm(c.textContent) === t) return false;
+            return true;
+          })
+        };
+      }
+    }
+  }
+  const css = cssPath(el);
+  if (css && css.length <= 500) {
+    out.css = css;
+    if (inFrame) { try { out.cssCount = el.ownerDocument.querySelectorAll(css).length } catch (e) { out.cssCount = -1 } }
+    else if (!spent) {
+      const a = collect();
+      if (a) {
+        let c = 0;
+        try { for (const r of a.roots) c += r.querySelectorAll(css).length } catch (e) { c = -1 }
+        out.cssCount = late() ? -1 : c;
+      }
+    }
+  }
+  return out;
+};
+`
+
+export function snapshotScript(opts: { base: number; interactiveOnly: boolean; maxChars: number }): string {
+  return String.raw`(() => {
+const BASE = ${JSON.stringify(opts.base)}; const ONLY = ${JSON.stringify(opts.interactiveOnly)};
+const MAX_CHARS = ${JSON.stringify(opts.maxChars)}; const MAX_LINES = 1500; const MAX_VISIT = 20000;
+if (!window.__sfAgent) window.__sfAgent = { ids: new WeakMap(), refs: new Map(), next: BASE };
+${COMMON}
+const refOf = (el) => { let r = st.ids.get(el); if (!r) { r = 'e' + st.next++; st.ids.set(el, r); st.refs.set(r, new WeakRef(el)) } return r };
+const q = (s) => JSON.stringify(s);
+const SKIP = new Set(['script', 'style', 'noscript', 'template', 'head', 'meta', 'link', 'title']);
+const LANDMARK = new Set(['navigation', 'main', 'banner', 'contentinfo', 'complementary', 'form', 'dialog', 'alertdialog', 'alert', 'status', 'region', 'search']);
 const hrefOf = (el) => {
   try { const u = new URL(el.getAttribute('href'), el.baseURI); return clean(u.origin === location.origin ? u.pathname + u.search + u.hash : u.href, 120) } catch (e) { return '' }
 };
@@ -243,6 +456,8 @@ const el = r0.el;
 if (el.disabled || el.getAttribute('aria-disabled') === 'true') return { ok: false, code: 'disabled' };
 const editable = isEditable(el);
 if (NEED_EDITABLE && !editable) return { ok: false, code: 'not_editable' };
+// Before acting, so the descriptor reflects the page before a click navigates; never fails the action
+let loc; try { loc = describeEl(el) } catch (e) { loc = undefined }
 el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
 const frame = () => Promise.race([new Promise((r) => requestAnimationFrame(() => r(null))), new Promise((r) => setTimeout(r, 50))]);
 const t0 = Date.now(); let prev = null; let box = el.getBoundingClientRect();
@@ -284,7 +499,7 @@ if (!FORCE) {
   if (!ok && hit) { const lab = hit.closest && hit.closest('label'); if (lab && lab.control === el) ok = true }
   if (!ok) return { ok: false, code: 'obscured', pageText: hit ? (hit.localName + ' ' + JSON.stringify(nameOf(hit))).slice(0, 300) : 'nothing' };
 }
-return { ok: true, x, y, isPassword: isPassword(el), editable };
+return { ok: true, x, y, isPassword: isPassword(el), editable, loc };
 })()`
 }
 
@@ -307,7 +522,8 @@ export function focusScript(target: Target): string {
 const T = ${JSON.stringify(target)};
 ${COMMON}
 const r0 = resolveTarget(T); if (r0.fail) return { ok: false, code: r0.fail };
-r0.el.focus(); return { ok: true };
+let loc; try { loc = describeEl(r0.el) } catch (e) { loc = undefined }
+r0.el.focus(); return { ok: true, loc };
 })()`
 }
 
@@ -362,6 +578,7 @@ const r0 = resolveTarget(T); if (r0.fail) return { ok: false, code: r0.fail };
 const el = r0.el;
 if (el.localName !== 'select') return { ok: false, code: 'not_a_select' };
 if (!el.multiple && VALUES.length > 1) return { ok: false, code: 'invalid_arguments' };
+let loc; try { loc = describeEl(el) } catch (e) { loc = undefined }
 const opts = Array.from(el.options); const picked = [];
 for (const v of VALUES) {
   const o = opts.find((x) => x.value === v) || opts.find((x) => clean(x.label || x.textContent, 500).toLowerCase() === v.trim().toLowerCase());
@@ -371,7 +588,7 @@ for (const v of VALUES) {
 for (const o of opts) o.selected = picked.includes(o);
 el.dispatchEvent(new Event('input', { bubbles: true }));
 el.dispatchEvent(new Event('change', { bubbles: true }));
-return { ok: true, selected: picked.map((o) => String(o.value).slice(0, 500)) };
+return { ok: true, selected: picked.map((o) => String(o.value).slice(0, 500)), loc };
 })()`
 }
 
@@ -409,6 +626,7 @@ ${COMMON}
 const r0 = resolveTarget(T);
 if (r0.fail) return { found: false, reason: r0.fail === 'invalid_arguments' ? 'invalid_selector' : r0.fail };
 const el = r0.el;
+let loc; try { loc = describeEl(el) } catch (e) { loc = undefined }
 const rect = el.getBoundingClientRect();
 const visible = rect.width > 0 && rect.height > 0 && getComputedStyle(el).visibility === 'visible';
 const NATIVE = ['button', 'input', 'select', 'textarea', 'option', 'optgroup', 'fieldset'];
@@ -429,7 +647,7 @@ else {
   const role = (el.getAttribute('role') || '').trim().split(/\s+/)[0].toLowerCase();
   if (['checkbox', 'radio', 'switch', 'menuitemcheckbox', 'menuitemradio'].includes(role) && el.hasAttribute('aria-checked')) checked = el.getAttribute('aria-checked') === 'true';
 }
-const out = { found: true, visible, enabled: !isDisabled(), checked, isPassword: isPassword(el) };
+const out = { found: true, visible, enabled: !isDisabled(), checked, isPassword: isPassword(el), loc };
 if (el.localName === 'input' || el.localName === 'textarea' || el.localName === 'select') {
   const v = String(el.value == null ? '' : el.value);
   if (!out.isPassword) out.value = v.slice(0, 2000);

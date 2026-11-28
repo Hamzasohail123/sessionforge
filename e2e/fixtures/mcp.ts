@@ -26,7 +26,8 @@ export const TOOL_NAMES = [
   'send_request_as',
   'get_layout',
   'set_layout',
-  'export_storage_state'
+  'export_storage_state',
+  'assert'
 ]
 
 export const bridgeScript = join(projectRoot, 'bin', 'sessionforge-mcp.mjs')
@@ -92,6 +93,40 @@ export interface CallResult {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each tool returns its own JSON shape; specs assert on it field by field
   json: any
   images: Array<{ data: string; mimeType: string }>
+}
+
+/** Small RFC 4180 parser for the test-report CSV (BOM stripped, CRLF records, "" inside quotes). */
+export function parseCsv(text: string): string[][] {
+  const s = text.replace(/^\uFEFF/, '')
+  const out: string[][] = []
+  let rec: string[] = []
+  let f = ''
+  let quoted = false
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]
+    if (quoted) {
+      if (c === '"' && s[i + 1] === '"') {
+        f += '"'
+        i++
+      } else if (c === '"') quoted = false
+      else f += c
+    } else if (c === '"') quoted = true
+    else if (c === ',') {
+      rec.push(f)
+      f = ''
+    } else if (c === '\r' && s[i + 1] === '\n') {
+      rec.push(f)
+      out.push(rec)
+      rec = []
+      f = ''
+      i++
+    } else f += c
+  }
+  if (f || rec.length) {
+    rec.push(f)
+    out.push(rec)
+  }
+  return out
 }
 
 /** JSON inside the untrusted wrapper (or the whole text) when it parses. */

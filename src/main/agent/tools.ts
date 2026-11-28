@@ -9,7 +9,7 @@ import type { AgentBridge } from './mcp-server'
 import { AgentError, INTERNAL_ERROR } from './errors'
 import { READ, WRITE } from './annotations'
 import { wrapUntrusted } from './untrusted'
-import { cut, redactUrl } from './redact'
+import { cut, redactQueryString, redactText, redactUrl } from './redact'
 import { checkAgentUrl, isSelfTarget, SELF_TARGET_MESSAGE } from './url-guard'
 import { choosePane, paneNumber, planLayout } from './placement'
 import { macEditCommand, parsePress } from './keys'
@@ -17,6 +17,7 @@ import { composite, type CompositeItem } from './composite'
 import { columnOut, summarize, toDiffColumn, type RawColumn } from './diff'
 import { formatSnapshot } from './snapshot-format'
 import {
+  ElementStateResult,
   FocusResult,
   KeydownResult,
   KeydownWatchResult,
@@ -25,6 +26,7 @@ import {
   SelectResult,
   SnapshotResult,
   ValueResult,
+  elementStateScript,
   focusScript,
   keydownPreventedScript,
   prepareActionScript,
@@ -658,6 +660,143 @@ export function buildTools(): ToolDef[] {
     }),
 
     def({
+      name: 'assert',
+      description:
+        "Check one condition in a session tab and get PASS or FAIL with a screenshot. Retries until timeout_ms. A FAIL is a result, not an error: report it, don't retry. Needs read access.",
+      shape: {
+        session: SessionArg,
+        tab: TabArg,
+        name: z.string().trim().min(1).max(200).describe('Test case name for the report'),
+        text_visible: z.string().min(1).max(1000).optional(),
+        text_hidden: z.string().min(1).max(1000).optional(),
+        url_contains: z.string().min(1).max(2000).optional(),
+        title_contains: z.string().min(1).max(500).optional(),
+        element: z
+          .object({
+            ref: RefArg,
+            selector: SelectorArg,
+            state: z.enum(['visible', 'hidden', 'enabled', 'disabled', 'checked', 'unchecked']),
+            value_equals: z.string().max(2000).optional()
+          })
+          .optional(),
+        timeout_ms: Timeout(3000, 15_000),
+        screenshot: z.boolean().default(true)
+      },
+      annotations: READ,
+      refine: (a) => {
+        exactlyOne(
+          a,
+          ['text_visible', 'text_hidden', 'url_contains', 'title_contains', 'element'],
+          'text_visible, text_hidden, url_contains, title_contains or element'
+        )
+        if (a.element) {
+          exactlyOne(a.element, ['ref', 'selector'], 'element.ref or element.selector')
+          if (a.element.value_equals !== undefined && a.element.state !== 'visible' && a.element.state !== 'enabled') {
+            throw new AgentError('invalid_arguments', "value_equals works only with state 'visible' or 'enabled'.")
+          }
+        }
+      },
+      prepare: (b, a) => {
+        const s = b.resolveSession(a.session)
+        b.policy.check(s.id, 'read')
+        return { sessions: [s], tabId: b.resolveTab(s, a.tab), control: false }
+      },
+      run: async (b, a, prep, ctx) => {
+        const s = prep.sessions[0]
+        const tabId = prep.tabId!
+        b.requireLive(tabId)
+        if (!b.waitGate.tryEnter()) {
+          throw new AgentError('busy', 'Too many wait_for and assert calls are running (max 4).', 'Retry after one finishes.')
+        }
+        let outcome: CheckOutcome
+        // undefined until an element was found: value_equals stays masked in the report like in the activity log
+        let isPassword: boolean | undefined
+        try {
+          const deadline = ctx.started + a.timeout_ms
+          for (;;) {
+            throwIfAborted(ctx.signal)
+            const wc = b.requireLive(tabId)
+            // null: the probe could not run (page busy, navigation in progress); never a match
+            const r = await checkOnce(wc, a, ctx.signal).catch((e) => {
+              if (e instanceof AgentError && (e.code === 'page_unresponsive' || e.code === 'page_error')) return null
+              throw e
+            })
+            if (r?.isPassword !== undefined && isPassword === undefined) {
+              isPassword = r.isPassword
+              ctx.markPassword(r.isPassword)
+            }
+            if (r && (r.pass || r.final)) {
+              outcome = r
+              break
+            }
+            if (Date.now() >= deadline) {
+              outcome = r ?? { pass: false, actual: 'page did not respond' }
+              break
+            }
+            await sleep(Math.min(200, Math.max(10, deadline - Date.now())), ctx.signal)
+          }
+        } finally {
+          b.waitGate.leave()
+        }
+        const elapsed = Date.now() - ctx.started
+        const { check, expected } = describeCheck(a, isPassword)
+        const result: 'pass' | 'fail' = outcome.pass ? 'pass' : 'fail'
+
+        // Evidence: never turns the check into an error
+        let image: Buffer | undefined
+        let reportPng: Buffer | undefined
+        let unavailable: string | undefined
+        if (a.screenshot) {
+          const wc = b.wm.getLiveWebContents(tabId)
+          if (!wc || !b.wm.isTabAttached(tabId)) unavailable = 'tab not shown in a pane'
+          else if (b.screenshotBucket.take() > 0) unavailable = 'screenshot rate limit'
+          else {
+            try {
+              const img = await captureTab(b, tabId, wc, ctx.signal)
+              if (img.isEmpty()) unavailable = 'tab not shown in a pane'
+              else {
+                image = encodePng(img, 1280)
+                reportPng = encodePng(img, 800)
+              }
+            } catch (e) {
+              throwIfAborted(ctx.signal)
+              unavailable = e instanceof AgentError && e.code === 'too_large' ? 'too large' : 'capture failed'
+            }
+          }
+        }
+        throwIfAborted(ctx.signal)
+        const url = pageInfo(b, tabId).url
+        const { totals } = b.addReportRow({
+          at: Date.now(),
+          caseName: a.name,
+          sessionId: s.id,
+          sessionName: s.name,
+          check,
+          expected,
+          actual: outcome.actual,
+          result,
+          url,
+          png: reportPng
+        })
+        // FEAT-003 hook point: ctx.record({ kind: 'assert', ... }) for pass and fail (a FAIL is a successful call)
+        const body = {
+          result,
+          name: redactText(a.name),
+          expected: redactText(expected),
+          actual: redactText(outcome.actual),
+          url,
+          elapsed_ms: elapsed,
+          totals,
+          ...(unavailable ? { screenshot: `unavailable (${unavailable})` } : {})
+        }
+        const content: CallToolResult['content'] = []
+        if (image) content.push({ type: 'image', data: image.toString('base64'), mimeType: 'image/png' })
+        content.push({ type: 'text', text: wrapUntrusted(tabLabel(s, tabId), JSON.stringify(body)) })
+        return { content }
+      }
+    }),
+
+    def({
       name: 'screenshot',
       description:
         'PNG of a session tab, or of all panes (all_panes: true). Use snapshot for reading pages; this is for visual checks. Needs read access.',
@@ -1066,6 +1205,96 @@ export function buildTools(): ToolDef[] {
     })
   ]
 }
+// ---------------------------------------------------------------- assert helpers (launch design §3.1)
+
+type ElementState = 'visible' | 'hidden' | 'enabled' | 'disabled' | 'checked' | 'unchecked'
+interface AssertInput {
+  text_visible?: string
+  text_hidden?: string
+  url_contains?: string
+  title_contains?: string
+  element?: { ref?: string; selector?: string; state: ElementState; value_equals?: string }
+}
+interface CheckOutcome {
+  pass: boolean
+  /** SessionForge-built; page values only inside quotes */
+  actual: string
+  /** A FAIL that polling cannot change (stale ref, wrong element kind) */
+  final?: boolean
+  /** element checks: whether the target is a password field */
+  isPassword?: boolean
+}
+
+/** One probe of the condition. Throws page_unresponsive/page_error when the page script cannot run. */
+async function checkOnce(wc: Electron.WebContents, a: AssertInput, signal: AbortSignal): Promise<CheckOutcome> {
+  if (a.text_visible !== undefined || a.text_hidden !== undefined) {
+    const t = a.text_visible ?? a.text_hidden!
+    const hit = await runInPage(wc, probeScript({ text: t }), ProbeResult, { signal, name: 'probe', timeoutMs: 2000 })
+    const actual = hit ? 'text is on the page' : 'text not found'
+    return { pass: a.text_visible !== undefined ? hit : !hit, actual }
+  }
+  if (a.url_contains !== undefined) {
+    // Matched against the redacted URL, so a check can never reveal a redacted value
+    const u = redactUrl(wc.getURL())
+    return { pass: u.includes(a.url_contains), actual: cut(u, 2000) }
+  }
+  if (a.title_contains !== undefined) {
+    const t = wc.getTitle()
+    return { pass: t.includes(a.title_contains), actual: cut(t, 200) }
+  }
+  const el = a.element!
+  const { target } = targetOf(el)
+  const st = await runInPage(wc, elementStateScript(target, el.value_equals), ElementStateResult, {
+    signal,
+    name: 'elementState',
+    timeoutMs: 2000
+  })
+  if (!st.found) {
+    if (st.reason === 'stale_ref') return { pass: false, final: true, actual: 'ref is stale; take a new snapshot' }
+    if (st.reason === 'invalid_selector') throw new AgentError('invalid_arguments', 'The selector is not valid CSS.')
+    // Playwright semantics: a missing element is hidden
+    return { pass: el.state === 'hidden', actual: 'no element matches' }
+  }
+  const base = { isPassword: st.isPassword }
+  if ((el.state === 'checked' || el.state === 'unchecked') && st.checked === null) {
+    return { ...base, pass: false, final: true, actual: 'element is not a checkbox or radio' }
+  }
+  if (el.value_equals !== undefined && st.valueMatches === undefined) {
+    return { ...base, pass: false, final: true, actual: 'element has no value' }
+  }
+  const stateOk: Record<ElementState, boolean> = {
+    visible: st.visible,
+    hidden: !st.visible,
+    enabled: st.enabled,
+    disabled: !st.enabled,
+    checked: st.checked === true,
+    unchecked: st.checked === false
+  }
+  const pass = stateOk[el.state] && (el.value_equals === undefined || st.valueMatches === true)
+  const parts = [st.visible ? 'visible' : 'hidden', st.enabled ? 'enabled' : 'disabled']
+  if (st.checked !== null) parts.push(st.checked ? 'checked' : 'unchecked')
+  // A checkbox's value ("on") is noise unless the check is about the value
+  if (st.value !== undefined && (st.checked === null || el.value_equals !== undefined)) {
+    parts.push(`value ${JSON.stringify(cut(st.value, 200))}`)
+  }
+  else if (st.valueMatches !== undefined) parts.push(st.valueMatches ? 'value matches' : 'value does not match')
+  return { ...base, pass, actual: parts.join(', ') }
+}
+
+/** The report's check column and the SessionForge-built expected text. */
+function describeCheck(a: AssertInput, isPassword: boolean | undefined): { check: string; expected: string } {
+  const q = (s: string) => JSON.stringify(cut(s, 200))
+  if (a.text_visible !== undefined) return { check: 'text_visible', expected: `text ${q(a.text_visible)} visible` }
+  if (a.text_hidden !== undefined) return { check: 'text_hidden', expected: `text ${q(a.text_hidden)} hidden` }
+  if (a.url_contains !== undefined) return { check: 'url_contains', expected: `URL contains ${q(redactQueryString(a.url_contains))}` }
+  if (a.title_contains !== undefined) return { check: 'title_contains', expected: `title contains ${q(a.title_contains)}` }
+  const el = a.element!
+  let expected = `element ${targetOf(el).what} ${el.state}`
+  // Masked unless the target is known not to be a password field (same rule as the activity log)
+  if (el.value_equals !== undefined) expected += ` with value ${isPassword === false ? q(el.value_equals) : '•••'}`
+  return { check: `element ${el.state}`, expected }
+}
+
 const PRODUCTION_EXPORT_DENIED = new AgentError(
   'permission_denied',
   "Production sessions can't be exported, even with control.",

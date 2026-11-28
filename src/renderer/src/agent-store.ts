@@ -7,6 +7,7 @@ import type {
   AgentPresenceEvent,
   AgentSessionGrant
 } from '../../main/agent/types'
+import type { ReportData } from './components/settings/agent-data'
 
 export interface Presence {
   tool: string
@@ -55,7 +56,20 @@ export function useAgentEvents(): void {
         queryClient.setQueryData<AgentActivityEntry[]>(['agent-activity'], (old) =>
           [e, ...(old ?? [])].slice(0, 500)
         )
-      )
+      ),
+      a.onReport((e) => {
+        // A clear or a dropped session can remove any rows: refetch. A new row is prepended.
+        const row = e.row
+        const old = queryClient.getQueryData<ReportData>(['agent-report'])
+        if (!row || !old) {
+          void queryClient.invalidateQueries({ queryKey: ['agent-report'] })
+          return
+        }
+        queryClient.setQueryData<ReportData>(['agent-report'], {
+          summary: e.summary,
+          rows: [row, ...old.rows.filter((r) => r.id !== row.id)].slice(0, 500)
+        })
+      })
     ]
     return () => offs.forEach((off) => off())
   }, [queryClient])

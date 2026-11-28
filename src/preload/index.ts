@@ -26,6 +26,7 @@ import type {
   AgentBridgeStatus,
   AgentGrant,
   AgentPresenceEvent,
+  AgentReportEvent,
   AgentSessionGrant,
   ApprovalApplyInput,
   ApprovalApplyResult,
@@ -33,8 +34,11 @@ import type {
   ApprovalPreview,
   EditorApprovalInfo,
   ExportOutcome,
+  ReportExportOutcome,
   Snippet,
-  SnippetKind
+  SnippetKind,
+  TestReportRow,
+  TestReportSummary
 } from '../main/agent/types'
 import type { SignInBannerState, SignInStateEvent } from '../main/google-signin/types'
 
@@ -129,7 +133,15 @@ const api = {
     copySnippet: (input: { kind: SnippetKind; inlineToken: boolean }): Promise<void> =>
       ipcRenderer.invoke('agent:copySnippet', input),
     getActivity: (): Promise<AgentActivityEntry[]> => ipcRenderer.invoke('agent:getActivity'),
+    /** Clears the activity log and the test report */
     clearActivity: (): Promise<void> => ipcRenderer.invoke('agent:clearActivity'),
+    // Test report of assert results; the CSV path is picked in a Save dialog in main
+    report: {
+      list: (): Promise<{ summary: TestReportSummary; rows: TestReportRow[] }> => ipcRenderer.invoke('agent:report:list'),
+      clear: (): Promise<void> => ipcRenderer.invoke('agent:report:clear'),
+      exportCsv: (): Promise<ReportExportOutcome> => ipcRenderer.invoke('agent:report:exportCsv')
+    },
+    onReport: (callback: (data: AgentReportEvent) => void) => subscribe('agent:report', callback),
     // Editor approval presets: only ids (and the previewed hash) cross; main picks the file and validates
     getApprovals: (): Promise<EditorApprovalInfo[]> => ipcRenderer.invoke('agent:getApprovals'),
     previewApproval: (input: ApprovalPick): Promise<ApprovalPreview> => ipcRenderer.invoke('agent:previewApproval', input),

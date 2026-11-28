@@ -93,6 +93,31 @@ ed.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key.to
 ed.addEventListener('beforeinput', (e) => { if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { e.preventDefault(); history++; show() } })
 </script></body>`
 
+/** assert checks (launch design §3.5): "Later" appears 1 s after load; #pin is a password field with value 1234. */
+const CHECKS_HTML = `<!doctype html><html><head><title>Checks page</title></head>
+<body style="margin:8px;font:16px sans-serif">
+<h1>Welcome</h1>
+<button data-testid="pay" id="pay" disabled>Pay now</button>
+<label><input type="checkbox" id="remember" checked> Remember me</label>
+<input id="email" aria-label="Email" value="alice@example.com">
+<input id="pin" type="password" aria-label="PIN" value="1234">
+<div id="plain">Plain div</div>
+<p id="later"></p>
+<script>setTimeout(() => { document.getElementById('later').textContent = 'Later' }, 1000)</script>
+</body></html>`
+
+/** Playwright state rules for assert element (launch design §1.4, §3.5). */
+const STATES_HTML = `<!doctype html><html><head><title>States</title></head>
+<body style="margin:8px;font:16px sans-serif">
+<button id="faded" style="opacity:0">Faded</button>
+<button id="invisible" style="visibility:hidden">Invisible</button>
+<button id="zero" style="display:block;width:0;height:0;padding:0;border:0;overflow:hidden">Zero</button>
+<fieldset disabled><legend><button id="in-legend">In legend</button></legend><button id="in-fieldset">In fieldset</button></fieldset>
+<div aria-disabled="true"><button id="aria-child">Aria child</button></div>
+<div id="role-checkbox" role="checkbox" aria-checked="true" tabindex="0">Role checkbox</div>
+<div id="plain">Plain</div>
+</body></html>`
+
 export async function startAgentTestServer(): Promise<AgentTestServer> {
   const hits: Hit[] = []
   const open = new Set<ServerResponse>()
@@ -131,6 +156,10 @@ export async function startAgentTestServer(): Promise<AgentTestServer> {
         return send(200, 'text/html; charset=utf-8', FRAME_HTML)
       case '/editor':
         return send(200, 'text/html; charset=utf-8', EDITOR_HTML)
+      case '/checks':
+        return send(200, 'text/html; charset=utf-8', CHECKS_HTML)
+      case '/states':
+        return send(200, 'text/html; charset=utf-8', STATES_HTML)
       case '/api/whoami':
         return json(200, { user }, { 'set-cookie': 'seen=1; Path=/' })
       case '/api/admin':

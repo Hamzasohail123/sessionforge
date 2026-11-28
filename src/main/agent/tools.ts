@@ -1,4 +1,4 @@
-// The 17 Agent Bridge tools (design §9). Each tool resolves its targets and checks grants in
+// The 20 Agent Bridge tools (design §9). Each tool resolves its targets and checks grants in
 // prepare() (before any tab precondition), then does the work in run().
 import { nativeImage, session as electronSession } from 'electron'
 import { z } from 'zod'

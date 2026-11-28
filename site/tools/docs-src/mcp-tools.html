@@ -1,4 +1,4 @@
-<!-- {"title": "Tools reference", "description": "All 17 SessionForge MCP tools, from list_sessions to set_layout, with the access level each one needs and a one-line description of what it does.", "lead": "The MCP server has 17 tools. Read tools never change a page; Control tools act in the session.", "nav": "Tools reference"} -->
+<!-- {"title": "Tools reference", "description": "All 20 SessionForge MCP tools, from list_sessions to export_playwright_test, with the access level each one needs and a one-line description of what it does.", "lead": "The MCP server has 20 tools. Read tools never change a page; Control tools act in the session.", "nav": "Tools reference"} -->
 <div class="table-wrap" tabindex="0" role="region" aria-label="MCP tools"><table>
 <thead><tr><th scope="col">Tool</th><th scope="col">Access</th><th scope="col">What it does</th></tr></thead>
 <tbody>
@@ -13,12 +13,15 @@
 <tr><td><code>select</code></td><td>Control</td><td>Choose options of a <code>&lt;select&gt;</code> by value or label.</td></tr>
 <tr><td><code>press</code></td><td>Control</td><td>Press one key, optionally with modifiers.</td></tr>
 <tr><td><code>wait_for</code></td><td>Read</td><td>Wait for text, a selector, a URL or network idle.</td></tr>
+<tr><td><code>assert</code></td><td>Read</td><td>Check one condition (text, URL, title or element state) and get PASS or FAIL with a screenshot. Results go to the Test report.</td></tr>
 <tr><td><code>screenshot</code></td><td>Read</td><td>PNG of a session tab, or of all panes. For visual checks.</td></tr>
 <tr><td><code>console_logs</code></td><td>Read</td><td>Console messages of a session tab since the bridge was enabled.</td></tr>
 <tr><td><code>network_log</code></td><td>Read</td><td>Requests of a session tab with status and timing; secret headers redacted.</td></tr>
 <tr><td><code>send_request_as</code></td><td>Read for GET, HEAD, OPTIONS; Control for others</td><td>Send one HTTP request as several sessions and compare the answers.</td></tr>
 <tr><td><code>get_layout</code></td><td>Read</td><td>The split layout: mode, active pane, what each pane shows.</td></tr>
 <tr><td><code>set_layout</code></td><td>Control</td><td>Change the layout mode, which session each pane shows, and the focused pane.</td></tr>
+<tr><td><code>export_storage_state</code></td><td>Control</td><td>Save a session's login as a Playwright storageState file. You confirm and pick the file; the agent gets only the path and counts. Never for production.</td></tr>
+<tr><td><code>export_playwright_test</code></td><td>Read</td><td>Turn the recorded steps (open, click, type, assert…) into a Playwright <code>.spec.ts</code> and return its text. Writes no file.</td></tr>
 </tbody></table></div>
 <h2>A typical flow</h2>
 <ol>

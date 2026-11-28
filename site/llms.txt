@@ -6,7 +6,7 @@
 - Runs on macOS (Apple Silicon and Intel), Windows 10/11 and Linux (.deb and AppImage). Electron app, so every session is Chromium.
 - Each session has its own cookies, storage and cache. Split view shows up to four sessions in one window.
 - The SessionForge Import Chrome extension copies a logged-in Chrome tab into a new session.
-- MCP server (Agent Bridge) at http://127.0.0.1:34568/mcp, plus a stdio bridge. Off by default, 127.0.0.1 only, bearer token, per-session Hidden/Read/Control access, production sessions read-only for agents unless confirmed, Stop button and activity log. 17 tools: list_sessions, open, navigate, back, reload, snapshot, click, type, select, press, wait_for, screenshot, console_logs, network_log, send_request_as, get_layout, set_layout.
+- MCP server (Agent Bridge) at http://127.0.0.1:34568/mcp, plus a stdio bridge. Off by default, 127.0.0.1 only, bearer token, per-session Hidden/Read/Control access, production sessions read-only for agents unless confirmed, Stop button and activity log. 20 tools: list_sessions, open, navigate, back, reload, snapshot, click, type, select, press, wait_for, assert, screenshot, console_logs, network_log, send_request_as, get_layout, set_layout, export_storage_state, export_playwright_test.
 - Not supported: Google sign-in inside the app (use Sign in with Chrome), arbitrary JavaScript, file uploads and downloads for agents, Firefox or WebKit, running tests in CI. Exporting sessions to Playwright is planned, not shipped.
 
 ## Docs
@@ -29,7 +29,7 @@
 - [Set up Cursor, Codex or Claude Code](https://hamzasohail123.github.io/sessionforge/docs/mcp-setup/): Turn on the SessionForge MCP server, put the token in your shell, and add the server to Cursor, Codex or Claude Code. Snippets and connection checks.
 - [stdio bridge](https://hamzasohail123.github.io/sessionforge/docs/stdio-bridge/): Connect an MCP client to SessionForge with a command instead of a URL: the dependency-free sessionforge-mcp.mjs bridge for Cursor, Codex and Claude Code.
 - [Approvals in your editor](https://hamzasohail123.github.io/sessionforge/docs/approvals/): Choose whether Cursor, Claude Code or Codex asks before running SessionForge tools: the three presets in Settings, the files they change, and their limits.
-- [Tools reference](https://hamzasohail123.github.io/sessionforge/docs/mcp-tools/): All 17 SessionForge MCP tools, from list_sessions to set_layout, with the access level each one needs and a one-line description of what it does.
+- [Tools reference](https://hamzasohail123.github.io/sessionforge/docs/mcp-tools/): All 20 SessionForge MCP tools, from list_sessions to export_playwright_test, with the access level each one needs and a one-line description of what it does.
 - [Security model](https://hamzasohail123.github.io/sessionforge/docs/mcp-security/): How the SessionForge MCP server is limited: localhost only, Origin refused, bearer token in the OS keyring, per-session access, read-only production and Stop.
 - [MCP troubleshooting](https://hamzasohail123.github.io/sessionforge/docs/mcp-troubleshooting/): Fix common SessionForge MCP problems: port 34568 in use, 401 after rotating the token, the stdio bridge saying SessionForge is not running, ui_busy.
 - [Roadmap](https://hamzasohail123.github.io/sessionforge/docs/roadmap/): What is next for SessionForge: network log and request rules, the Send as panel, device emulation per pane, and signed builds. A plan, not a promise.

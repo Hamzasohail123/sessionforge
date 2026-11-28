@@ -67,6 +67,17 @@ test('redactArgs', () => {
   expect(redactArgs('type', { text: 'hunter2-secret' })).not.toContain('hunter2')
   expect(redactArgs('type', { text: 'plain-text' }, { isPassword: false })).toContain('plain-text')
   expect(redactArgs('type', { note: TOKEN })).not.toContain(TOKEN)
+  // assert element.value_equals: masked unless the target is known not to be a password field
+  const el = { ref: 'e3', state: 'visible', value_equals: 'hunter2' }
+  for (const opts of [{}, { isPassword: true }]) {
+    const masked = redactArgs('assert', { session: 'A', name: 'pin', element: el }, opts)
+    expect(masked, JSON.stringify(opts)).toContain('•••')
+    expect(masked, JSON.stringify(opts)).not.toContain('hunter2')
+    expect(masked).toContain('"ref":"e3"')
+    expect(masked).toContain('"state":"visible"')
+  }
+  expect(redactArgs('assert', { element: el }, { isPassword: false })).toContain('hunter2')
+  expect(redactArgs('assert', { element: { selector: '#x', state: 'hidden' } })).toBe('{"element":{"selector":"#x","state":"hidden"}}')
   expect(redactArgs('open', { url: 'http://h/' + 'x'.repeat(1000) }).length).toBeLessThanOrEqual(500)
 })
 

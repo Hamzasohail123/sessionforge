@@ -46,6 +46,23 @@ export const ValueResult = z.object({ value: z.string().max(10_000), isPassword:
 export const KeydownWatchResult = z.literal(true)
 /** true: the page prevented the keydown's default; null: no keydown reached the top window in time. */
 export const KeydownResult = z.boolean().nullable()
+/**
+ * assert element (launch design §1.4). States follow Playwright's definitions. value and valueMatches
+ * exist only for input, textarea and select; a password field never returns its value.
+ * (FEAT-003 adds `loc: LocatorDescriptor.optional()` to the found variant.)
+ */
+export const ElementStateResult = z.union([
+  z.object({ found: z.literal(false), reason: z.enum(['not_found', 'stale_ref', 'invalid_selector']).optional() }),
+  z.object({
+    found: z.literal(true),
+    visible: z.boolean(),
+    enabled: z.boolean(),
+    checked: z.boolean().nullable(),
+    isPassword: z.boolean(),
+    value: z.string().max(2000).optional(),
+    valueMatches: z.boolean().optional()
+  })
+])
 
 export type Target = { ref: string } | { selector: string }
 
@@ -378,6 +395,47 @@ const has = (root) => {
   return false;
 };
 return has(document);
+})()`
+}
+
+/**
+ * assert element: Playwright's visible / enabled / checked rules (launch design §1.4). With valueEquals,
+ * the comparison runs in the page, so a password value never leaves it.
+ */
+export function elementStateScript(target: Target, valueEquals?: string): string {
+  return String.raw`(() => {
+const T = ${JSON.stringify(target)}; const VALUE_EQUALS = ${JSON.stringify(valueEquals ?? null)};
+${COMMON}
+const r0 = resolveTarget(T);
+if (r0.fail) return { found: false, reason: r0.fail === 'invalid_arguments' ? 'invalid_selector' : r0.fail };
+const el = r0.el;
+const rect = el.getBoundingClientRect();
+const visible = rect.width > 0 && rect.height > 0 && getComputedStyle(el).visibility === 'visible';
+const NATIVE = ['button', 'input', 'select', 'textarea', 'option', 'optgroup', 'fieldset'];
+const isDisabled = () => {
+  if (NATIVE.includes(el.localName) && el.disabled === true) return true;
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (p.localName === 'fieldset' && p.hasAttribute('disabled')) {
+      const legend = Array.from(p.children).find((c) => c.localName === 'legend');
+      if (!legend || !legend.contains(el)) return true;
+    }
+  }
+  for (let n = el; n; n = n.parentElement) if (n.getAttribute('aria-disabled') === 'true') return true;
+  return false;
+};
+let checked = null;
+if (el.localName === 'input' && ['checkbox', 'radio'].includes(inputType(el))) checked = !!el.checked;
+else {
+  const role = (el.getAttribute('role') || '').trim().split(/\s+/)[0].toLowerCase();
+  if (['checkbox', 'radio', 'switch', 'menuitemcheckbox', 'menuitemradio'].includes(role) && el.hasAttribute('aria-checked')) checked = el.getAttribute('aria-checked') === 'true';
+}
+const out = { found: true, visible, enabled: !isDisabled(), checked, isPassword: isPassword(el) };
+if (el.localName === 'input' || el.localName === 'textarea' || el.localName === 'select') {
+  const v = String(el.value == null ? '' : el.value);
+  if (!out.isPassword) out.value = v.slice(0, 2000);
+  if (VALUE_EQUALS !== null) out.valueMatches = v === VALUE_EQUALS;
+}
+return out;
 })()`
 }
 

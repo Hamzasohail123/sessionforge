@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import {
+  ElementStateResult,
   FocusResult,
   KeydownResult,
   KeydownWatchResult,
@@ -8,6 +9,7 @@ import {
   SelectResult,
   SnapshotResult,
   ValueResult,
+  elementStateScript,
   keydownPreventedScript,
   prepareActionScript,
   snapshotScript,
@@ -47,4 +49,36 @@ test('arguments are embedded as JSON literals', () => {
   expect(() => new Function(snapshotScript({ base: 1, interactiveOnly: false, maxChars: 1000 }))).not.toThrow()
   expect(() => new Function(watchKeydownScript())).not.toThrow()
   expect(() => new Function(keydownPreventedScript(1000))).not.toThrow()
+})
+
+test('ElementStateResult accepts good fixtures', () => {
+  const base = { found: true, visible: true, enabled: false, isPassword: false }
+  for (const checked of [true, false, null]) expect(ElementStateResult.safeParse({ ...base, checked }).success, String(checked)).toBe(true)
+  expect(ElementStateResult.safeParse({ ...base, checked: null, value: 'x'.repeat(2000), valueMatches: true }).success).toBe(true)
+  // Password fields: no value, only the in-page comparison
+  expect(ElementStateResult.safeParse({ ...base, checked: null, isPassword: true, valueMatches: false }).success).toBe(true)
+  expect(ElementStateResult.safeParse({ found: false }).success).toBe(true)
+  for (const reason of ['not_found', 'stale_ref', 'invalid_selector'])
+    expect(ElementStateResult.safeParse({ found: false, reason }).success, reason).toBe(true)
+})
+
+test('ElementStateResult rejects bad results', () => {
+  const base = { found: true, visible: true, enabled: true, isPassword: false }
+  for (const checked of ['true', 1, undefined, 'mixed'])
+    expect(ElementStateResult.safeParse({ ...base, checked }).success, String(checked)).toBe(false)
+  expect(ElementStateResult.safeParse({ ...base, checked: null, value: 'x'.repeat(2001) }).success).toBe(false)
+  expect(ElementStateResult.safeParse({ ...base, checked: null, valueMatches: 'yes' }).success).toBe(false)
+  expect(ElementStateResult.safeParse({ ...base, visible: 'yes', checked: null }).success).toBe(false)
+  expect(ElementStateResult.safeParse({ found: false, reason: 'boom' }).success).toBe(false)
+  expect(ElementStateResult.safeParse({ found: 'false' }).success).toBe(false)
+})
+
+test('elementStateScript embeds its arguments as JSON literals', () => {
+  const sel = '"]); alert(1); ("'
+  const evil = "'); fetch('//x'); ('"
+  const s = elementStateScript({ selector: sel }, evil)
+  expect(s).toContain(JSON.stringify({ selector: sel }))
+  expect(s).toContain(JSON.stringify(evil))
+  expect(() => new Function(s)).not.toThrow()
+  expect(elementStateScript({ ref: 'e3' })).toContain('const VALUE_EQUALS = null;')
 })

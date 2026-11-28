@@ -3,6 +3,8 @@
 export const DEFAULT_MCP_PORT = 34568
 /** Isolated world for agent page scripts (Electron uses 999 for preload isolation). */
 export const AGENT_WORLD_ID = 1001
+/** Isolated world for the Playwright export's localStorage read, never shared with agent scripts. */
+export const EXPORT_WORLD_ID = 1002
 
 export const LIMITS = {
   maxBodyBytes: 4 * 1024 * 1024,
@@ -21,7 +23,9 @@ export const LIMITS = {
   networkPendingMaxAgeMs: 120_000,
   requestAsMaxResponseBytes: 5 * 1024 * 1024,
   requestAsMaxHops: 10,
-  screenshotMaxPngBytes: 4 * 1024 * 1024
+  screenshotMaxPngBytes: 4 * 1024 * 1024,
+  /** export_storage_state waits this long for the user; MCP clients cancel at 60 s */
+  exportAgentTimeoutMs: 50_000
 } as const
 
 /**

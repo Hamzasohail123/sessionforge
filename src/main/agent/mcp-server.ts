@@ -12,6 +12,7 @@ import type { WindowManager } from '../window-manager'
 import type { SessionManager } from '../session-manager'
 import type { DatabaseManager } from '../database'
 import type { Session } from '../types'
+import type { ExportService } from '../save-dialog'
 import { WebRequestHub, type HubEvent } from '../web-request-hub'
 import { LIMITS, resolveMcpPort } from './config'
 import { AgentError, INTERNAL_ERROR, toToolResult } from './errors'
@@ -27,6 +28,7 @@ import { endpointFor, renderSnippets } from './snippets'
 import type { PlaceState } from './placement'
 import { buildTools, type Prep, type ToolDef } from './tools'
 import { abortError, sleep, throwIfAborted } from './page-actions'
+import { stripUnsafeChars } from './untrusted'
 import { GOOGLE_SIGNIN_AGENT_NOTE } from '../google-signin/match'
 import type {
   AgentActivityEntry,
@@ -78,6 +80,8 @@ export interface AgentBridgeDeps {
   importPort: number
   /** Google sign-in detection: results for a tab on a sign-in page get GOOGLE_SIGNIN_AGENT_NOTE */
   googleSignIn?: { isGoogleSignInTab(tabId: string): boolean }
+  /** Export dialogs and file writes (export_storage_state); absent in bridge-less code */
+  exports?: ExportService
 }
 
 export class AgentBridge {
@@ -91,6 +95,12 @@ export class AgentBridge {
   readonly agentNav = new Set<string>()
   readonly waitGate = new ConcurrencyGate(4)
   readonly requestGate = new ConcurrencyGate(2)
+  /**
+   * export_storage_state: two exports, then one per 30 s. Taken by the tool in run(), after every
+   * check passed, so refused calls never use tokens (not in the runner's bucket switch).
+   */
+  readonly exportBucket = new TokenBucket(2, 1 / 30)
+  readonly exports: ExportService | undefined
 
   private readonly db: DatabaseManager
   private readonly port: number
@@ -123,6 +133,7 @@ export class AgentBridge {
     this.db = deps.db
     this.importPort = deps.importPort
     this.googleSignIn = deps.googleSignIn
+    this.exports = deps.exports
     this.port = resolveMcpPort(process.env.SESSIONFORGE_MCP_PORT)
     this.policy = new AgentPolicy(deps.db, deps.sessionManager, () => this.broadcast('agent:grants', this.getGrants()))
     this.activity = new ActivityLog((e) => this.broadcast('agent:activity', e))
@@ -632,6 +643,7 @@ export class AgentBridge {
       const result = await def.run(this, rawArgs as never, prep, {
         signal: controller.signal,
         started,
+        client,
         markPassword: (v) => (isPassword = v)
       })
       this.logActivity(def.name, rawArgs, prep, client, 'ok', undefined, started, isPassword)
@@ -855,7 +867,6 @@ function clientInfo(server: McpServer): { name: string; version: string } {
 }
 
 function cut60(s: string): string {
-  // Untrusted client string: strip control characters, cut to 60
-  // eslint-disable-next-line no-control-regex -- matching control characters is the point of this sanitizer
-  return String(s).replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 60)
+  // Untrusted client string: strip control and format characters (bidi, zero-width), cut to 60
+  return stripUnsafeChars(s).slice(0, 60)
 }

@@ -339,7 +339,7 @@ test('F10: stdio bridge lists tools, reports "not running", replays after re-ena
   const token = await bridgeToken(ctx)
   const stdio = await stdioClient(ctx, token)
   try {
-    expect((await stdio.listTools()).tools).toHaveLength(17)
+    expect((await stdio.listTools()).tools).toHaveLength(18)
     const r = await call(stdio, 'list_sessions')
     expect(r.json.sessions).toHaveLength(2)
 

@@ -1,6 +1,9 @@
 // Read-only list in this release: env changes must go through the agent policy (design §3.2, §6).
 import { useQuery } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
+import { Button } from '../ui/button'
+import { callMain } from '../../lib/ipc'
+import { toast } from '../ui/use-toast'
 import type { EnvTag, Session, Tab } from '../../../../main/types'
 import type { AgentSessionGrant } from '../../../../main/agent/types'
 import { Badge, SettingsCard, SettingsPage } from './shared'
@@ -19,6 +22,16 @@ function SessionRow({ session, grant }: { session: Session; grant: AgentSessionG
     queryFn: () => window.api.tab.getBySession(session.id)
   })
   const effective = grant?.effective ?? 'read'
+  const production = session.env === 'production'
+  // Success is toasted from the playwright:exported event (App.tsx), so agent exports show it too
+  const exportLogin = async () => {
+    const o = await callMain(window.api.playwright.export(session.id))
+    if (!o || o.saved) return
+    if (o.reason === 'busy') toast({ title: 'Another export is already open', description: 'Finish or cancel it first.' })
+    else if (o.reason === 'cancelled') toast({ title: 'Export cancelled' })
+    else if (o.reason === 'production') toast({ variant: 'destructive', title: "Production sessions can't be exported" })
+    else toast({ variant: 'destructive', title: 'This session is no longer open' })
+  }
   return (
     <div data-testid={`session-row-${session.id}`} className="flex items-center gap-3 px-3 py-3">
       <span className="h-3 w-3 shrink-0 rounded-full ring-2 ring-background" style={{ backgroundColor: session.color }} />
@@ -31,6 +44,17 @@ function SessionRow({ session, grant }: { session: Session; grant: AgentSessionG
       <Badge tone={ENV_TONE[session.env]} className="capitalize">
         {session.env}
       </Badge>
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-7 shrink-0 px-2 text-xs"
+        data-testid={`session-export-${session.id}`}
+        disabled={production}
+        title={production ? "Production sessions can't be exported" : 'Save this login as a Playwright storageState file'}
+        onClick={() => void exportLogin()}
+      >
+        Export for Playwright…
+      </Button>
       <div className="w-56 text-right text-xs">
         <span className="text-muted-foreground">Agent access: </span>
         <span data-testid={`session-access-${session.id}`} className="font-medium">

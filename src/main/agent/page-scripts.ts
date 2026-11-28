@@ -380,3 +380,34 @@ const has = (root) => {
 return has(document);
 })()`
 }
+
+/**
+ * App-internal (Playwright export, EXPORT_WORLD_ID, never an agent tool): the top frame's origin and
+ * localStorage entries, or why they were skipped. Limits match StorageStateSchema so the file
+ * re-imports: 5000 entries, names 1024, values 1 000 000 characters, 10 MB per origin (UTF-16).
+ */
+export function localStorageScript(): string {
+  return String.raw`(() => {
+const origin = String(location.origin);
+if (!/^https?:$/.test(location.protocol) || origin === 'null') return { origin: origin.slice(0, 2048), skipped: 'opaque' };
+if (origin.length > 2048) return { origin: origin.slice(0, 2048), skipped: 'too_large' };
+let ls = null;
+try { ls = window.localStorage } catch (e) { return { origin, skipped: 'denied' } }
+if (!ls) return { origin, skipped: 'denied' };
+const n = ls.length;
+if (n > 5000) return { origin, skipped: 'too_large' };
+const entries = [];
+let bytes = 0;
+for (let i = 0; i < n; i++) {
+  const k = ls.key(i);
+  if (k === null) continue;
+  const v = ls.getItem(k);
+  const value = v === null ? '' : v;
+  if (k.length > 1024 || value.length > 1000000) return { origin, skipped: 'too_large' };
+  bytes += (k.length + value.length) * 2;
+  if (bytes > 10 * 1024 * 1024) return { origin, skipped: 'too_large' };
+  entries.push([k, value]);
+}
+return { origin, entries, bytes };
+})()`
+}

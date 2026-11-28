@@ -56,6 +56,11 @@ export interface AgentActivityEntry {
   durationMs: number
 }
 
+/** playwright:export (Settings → Sessions, session-bar menu): path and counts only, never values. */
+export type ExportOutcome =
+  | { saved: true; path: string; cookies: number; origins: number; skippedOrigins: number }
+  | { saved: false; reason: 'cancelled' | 'busy' | 'production' | 'unknown_session' }
+
 export interface AgentPresenceEvent {
   tabId: string
   sessionId: string

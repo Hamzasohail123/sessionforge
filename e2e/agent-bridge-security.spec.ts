@@ -1,8 +1,11 @@
-// Agent Bridge security tests (design §21.3 S1–S14, S12b). Temp profile, free ports, local server only.
+// Agent Bridge security tests (design §21.3 S1–S14, S12b; launch design §2.5 S15: export_storage_state
+// refusals, consent text, no secrets in the result, rate limit, cancel). Temp profile, free ports, local
+// server only; the Save dialog is the e2e stub (SESSIONFORGE_TEST_SAVE_DIR).
 import { test, expect } from '@playwright/test'
 import { connect } from 'node:net'
 import { existsSync } from 'node:fs'
-import { networkInterfaces } from 'node:os'
+import { mkdtemp, readdir, rm, stat } from 'node:fs/promises'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { launchApp, relaunch, teardown, waitFor, wm, type AppCtx } from './fixtures/app'
@@ -30,6 +33,8 @@ let alice: Session
 let bob: Session
 let aliceTab: string
 let bobTab: string
+let saveDir: string
+const saveEnv = () => ({ SESSIONFORGE_TEST_SAVE_DIR: saveDir })
 
 const LOOPBACK_NAME = 'loopback-alias.sf-test'
 const RESOLVER_ARGS = [`--host-resolver-rules=MAP ${LOOPBACK_NAME} 127.0.0.1`]
@@ -79,7 +84,8 @@ async function reconnect(): Promise<void> {
 test.beforeAll(async () => {
   server = await startAgentTestServer()
   // A public-looking name that resolves to loopback (like 127.0.0.1.nip.io), without DNS
-  ctx = await launchApp({ extraArgs: RESOLVER_ARGS })
+  saveDir = await mkdtemp(join(tmpdir(), 'sessionforge-save-'))
+  ctx = await launchApp({ extraArgs: RESOLVER_ARGS, env: saveEnv() })
   ;({ session: alice, tabId: aliceTab } = await makeSession(ctx, server.base, 'Alice', 'alice', 'admin', 'local', '#ef4444'))
   ;({ session: bob, tabId: bobTab } = await makeSession(ctx, server.base, 'Bob', 'bob', 'customer', 'local', '#3b82f6'))
   await ctx.page.reload()
@@ -105,6 +111,7 @@ test.afterAll(async () => {
   await client?.close().catch(() => undefined)
   await teardown(ctx)
   await server?.close()
+  if (saveDir) await rm(saveDir, { recursive: true, force: true })
 })
 
 test('S1: missing or wrong token → 401, right token → 200', async () => {
@@ -223,7 +230,7 @@ test('S7: production is capped at read without the typed confirmation, also afte
   const ok = await call(client, 'click', { session: 'Prod', selector: '#rbtn' })
   expect(ok.isError, ok.text).toBe(false)
 
-  ctx = await relaunch(ctx, { extraArgs: RESOLVER_ARGS })
+  ctx = await relaunch(ctx, { extraArgs: RESOLVER_ARGS, env: saveEnv() })
   await waitFor(() => ctx.page.evaluate(() => window.api.agent.getStatus().then((s) => s.state === 'listening')))
   await reconnect()
   await waitFor(() => wm(ctx.app, (sf, id) => sf.windowManager.isTabAttached(id), prod.tabId), 15_000, 'prod tab shown')
@@ -503,5 +510,66 @@ test('S14: without the OS keyring the token is not stored and the panel says so'
     expect(existsSync(join(basic.userDataDir, 'agent-bridge', 'token.bin'))).toBe(false)
   } finally {
     await teardown(basic)
+  }
+})
+
+test('S15: export_storage_state refuses production, read and hidden sessions, says what it shares, and is rate limited', async () => {
+  // S13 turned the bridge off
+  await ctx.page.evaluate(() => window.api.agent.setEnabled(true))
+  await reconnect()
+  const lastDialog = () => wm(ctx.app, (sf) => sf.exportService.lastDialogForTest())
+  const before = await lastDialog()
+  const prod = (await ctx.page.evaluate(() => window.api.session.getAll())).find((s) => s.name === 'Prod')!
+
+  // 1. Refusals first (they must not use export tokens): production with stored control, before and after the typed confirmation
+  for (const confirmed of [false, true]) {
+    if (confirmed) await setGrant(ctx, prod.id, 'control', 'Prod')
+    const r = await call(client, 'export_storage_state', { session: 'Prod' })
+    expect(r.text, `confirmed=${confirmed}`).toContain("ERROR permission_denied: Production sessions can't be exported")
+  }
+  await setGrant(ctx, alice.id, 'read')
+  expect((await call(client, 'export_storage_state', { session: 'Alice' })).text).toContain('ERROR permission_denied')
+  await setGrant(ctx, bob.id, 'hidden')
+  const hidden = await call(client, 'export_storage_state', { session: 'Bob' })
+  const madeUp = await call(client, 'export_storage_state', { session: 'Nobody' })
+  expect(hidden.text).toContain('ERROR unknown_session')
+  expect(hidden.text.replace('Bob', 'X')).toBe(madeUp.text.replace('Nobody', 'X'))
+  await setGrant(ctx, bob.id, 'read')
+  expect(await lastDialog()).toEqual(before)
+  expect(await readdir(saveDir)).toEqual([])
+
+  // 2. Control → saved (first token); the confirm box names the agent as a claim and discloses file access
+  await setGrant(ctx, alice.id, 'control')
+  const ok = await call(client, 'export_storage_state', { session: 'Alice' })
+  expect(ok.isError, ok.text).toBe(false)
+  const file = join(saveDir, 'alice.json')
+  expect(ok.json).toMatchObject({ saved: true, path: file })
+  expect(ok.json.cookies).toBeGreaterThan(0)
+  for (const secret of ['alice-secret-cookie', 'alice-ls-secret', 'sid=', 'sf-pref']) expect(ok.text, secret).not.toContain(secret)
+  const shown = await lastDialog()
+  expect(shown?.confirm?.detail).toContain('can read it with its own file tools')
+  expect(shown?.confirm?.message).toContain('it calls itself "e2e-http')
+  expect(shown?.confirm?.message).toContain('the login of "Alice"')
+  if (process.platform !== 'win32') expect((await stat(file)).mode & 0o777).toBe(0o600)
+  const entry = (await ctx.page.evaluate(() => window.api.agent.getActivity())).find((e) => e.tool === 'export_storage_state' && e.outcome === 'ok')
+  expect(entry?.args).toBe('{"session":"Alice"}')
+
+  // 3. Second allowed call saves (second token), the third is rate limited
+  expect((await call(client, 'export_storage_state', { session: 'Alice' })).json).toMatchObject({ saved: true })
+  const limited = await call(client, 'export_storage_state', { session: 'Alice' })
+  expect(limited.text).toMatch(/ERROR rate_limited: Too many export requests; retry_after_ms=\d+/)
+
+  // 4. A cancelled Save dialog (fresh bucket after a relaunch) writes nothing
+  const cancelDir = await mkdtemp(join(tmpdir(), 'sessionforge-save-cancel-'))
+  try {
+    ctx = await relaunch(ctx, { extraArgs: RESOLVER_ARGS, env: { SESSIONFORGE_TEST_SAVE_DIR: cancelDir, SESSIONFORGE_TEST_SAVE_CANCEL: '1' } })
+    await waitFor(() => ctx.page.evaluate(() => window.api.agent.getStatus().then((s) => s.state === 'listening')))
+    await reconnect()
+    const cancelled = await call(client, 'export_storage_state', { session: 'Alice' })
+    expect(cancelled.isError, cancelled.text).toBe(false)
+    expect(cancelled.json).toEqual({ saved: false, reason: 'cancelled' })
+    expect(await readdir(cancelDir)).toEqual([])
+  } finally {
+    await rm(cancelDir, { recursive: true, force: true })
   }
 })

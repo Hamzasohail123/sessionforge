@@ -25,7 +25,8 @@ export const TOOL_NAMES = [
   'network_log',
   'send_request_as',
   'get_layout',
-  'set_layout'
+  'set_layout',
+  'export_storage_state'
 ]
 
 export const bridgeScript = join(projectRoot, 'bin', 'sessionforge-mcp.mjs')

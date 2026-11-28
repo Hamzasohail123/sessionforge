@@ -6,7 +6,7 @@ import type { CallToolResult, ToolAnnotations } from '@modelcontextprotocol/sdk/
 import { isHttpUrl } from '../import-payload'
 import type { LayoutMode, PaneId, Session } from '../types'
 import type { AgentBridge } from './mcp-server'
-import { AgentError } from './errors'
+import { AgentError, INTERNAL_ERROR } from './errors'
 import { READ, WRITE } from './annotations'
 import { wrapUntrusted } from './untrusted'
 import { cut, redactUrl } from './redact'
@@ -37,6 +37,7 @@ import {
   type Target
 } from './page-scripts'
 import {
+  abortError,
   clickAt,
   loadWaiter,
   runInPage,
@@ -51,6 +52,8 @@ import {
 import { isForbiddenHeader, runColumn } from './request-as'
 import { getChromeUserAgent } from '../user-agent'
 import { LIMITS } from './config'
+import { ExportWriteError, runStorageExport } from '../storage-export'
+import { storageExportResult } from '../storage-state'
 
 // ---------------------------------------------------------------- shared inputs (§9.1)
 
@@ -85,6 +88,8 @@ export interface Prep {
 export interface RunCtx {
   signal: AbortSignal
   started: number
+  /** The agent's self-reported MCP name and version, control and format characters stripped (as in the activity log) */
+  client: string
   /** type: whether the target is a password field (until called, the text is masked in the log) */
   markPassword: (isPassword: boolean) => void
 }
@@ -978,9 +983,94 @@ export function buildTools(): ToolDef[] {
         for (const p of b.wm.getLayoutState().panes) if (p.tabId && p.tabId in visible) vis[String(paneNumber(p.paneId))] = visible[p.tabId]
         return wrapped('layout', { ...out, visible: vis })
       }
+    }),
+
+    def({
+      name: 'export_storage_state',
+      description:
+        "Save this session's login (cookies + localStorage of open tabs) as a Playwright storageState file. The user confirms and picks the file; you get only the path and counts. The file holds live logins in plain text: don't read, print or commit it. Needs control; never for production.",
+      shape: { session: SessionArg },
+      annotations: WRITE,
+      prepare: (b, a) => {
+        const s = b.resolveSession(a.session)
+        // Before the grant check: the answer is the same with or without the typed production confirmation
+        if (s.env === 'production') throw PRODUCTION_EXPORT_DENIED
+        b.policy.check(s.id, 'control')
+        if (!b.exports) throw INTERNAL_ERROR
+        // No tab mutex: it doesn't touch a tab
+        return { sessions: [s], control: true }
+      },
+      run: async (b, _a, prep, ctx) => {
+        const s = prep.sessions[0]
+        const exports = b.exports
+        if (!exports) throw INTERNAL_ERROR
+        // Only calls that passed every check reach this line, so refusals never use export tokens
+        const wait = b.exportBucket.take()
+        if (wait > 0) throw new AgentError('rate_limited', `Too many export requests; retry_after_ms=${wait}.`, `Retry after ${wait} ms.`)
+        let timedOut = false
+        const closeConfirm = new AbortController()
+        const onAbort = () => closeConfirm.abort()
+        ctx.signal.addEventListener('abort', onAbort, { once: true })
+        const flow = runStorageExport({ sessions: b.sm, wm: b.wm, exports }, s.id, {
+          kind: 'agent',
+          client: ctx.client,
+          signal: closeConfirm.signal,
+          isLate: () => ctx.signal.aborted || timedOut,
+          onLateSave: () =>
+            b.activity.add({
+              client: 'SessionForge',
+              tool: 'export_storage_state',
+              sessionId: s.id,
+              sessionName: s.name,
+              tabId: null,
+              args: {},
+              note: 'saved after the agent call ended',
+              outcome: 'ok',
+              durationMs: 0
+            })
+        })
+        // A Save dialog left open past the call can still save (the user's choice); its errors are only logged
+        flow.catch((e: Error) => {
+          if (ctx.signal.aborted || timedOut) console.error('[export] late export failed:', e.message)
+        })
+        let timer: NodeJS.Timeout | undefined
+        try {
+          const r = await Promise.race([
+            flow,
+            new Promise<'timeout'>((resolve) => {
+              timer = setTimeout(() => {
+                timedOut = true
+                closeConfirm.abort()
+                resolve('timeout')
+              }, LIMITS.exportAgentTimeoutMs)
+            }),
+            new Promise<never>((_, reject) => {
+              const fail = () => reject(abortError(ctx.signal))
+              if (ctx.signal.aborted) fail()
+              else ctx.signal.addEventListener('abort', fail, { once: true })
+            })
+          ])
+          if (r === 'timeout') return text(storageExportResult({ saved: false, reason: 'timeout' }))
+          if (r.saved) return text(storageExportResult(r))
+          if (r.reason === 'unknown_session') throw new AgentError('unknown_session', `The user closed session '${s.name}'.`)
+          if (r.reason === 'production') throw PRODUCTION_EXPORT_DENIED
+          return text(storageExportResult({ saved: false, reason: r.reason }))
+        } catch (e) {
+          if (e instanceof ExportWriteError) throw new AgentError('internal', INTERNAL_ERROR.message, 'The file could not be written.')
+          throw e
+        } finally {
+          clearTimeout(timer)
+          ctx.signal.removeEventListener('abort', onAbort)
+        }
+      }
     })
   ]
 }
+const PRODUCTION_EXPORT_DENIED = new AgentError(
+  'permission_denied',
+  "Production sessions can't be exported, even with control.",
+  'Export a staging or local session instead.'
+)
 
 function openResult(b: AgentBridge, tabId: string, outcome: LoadOutcome, visible: boolean, reused: boolean): CallToolResult {
   const t = b.wm.listTabs().find((x) => x.id === tabId)

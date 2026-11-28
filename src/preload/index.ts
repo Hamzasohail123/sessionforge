@@ -8,6 +8,7 @@ import type {
   LayoutState,
   PaneId,
   PaneRect,
+  PlaywrightExportedEvent,
   ReopenResult,
   Session,
   SessionImportedEvent,
@@ -31,6 +32,7 @@ import type {
   ApprovalPick,
   ApprovalPreview,
   EditorApprovalInfo,
+  ExportOutcome,
   Snippet,
   SnippetKind
 } from '../main/agent/types'
@@ -57,7 +59,9 @@ const api = {
     /** Delete permanently: cookies and storage are removed */
     delete: (id: string): Promise<boolean> => ipcRenderer.invoke('session:delete', id),
     /** A Chrome-extension import created a session and opened it in a pane */
-    onImported: (callback: (data: SessionImportedEvent) => void) => subscribe('session:imported', callback)
+    onImported: (callback: (data: SessionImportedEvent) => void) => subscribe('session:imported', callback),
+    /** Session-bar right-click: main pops a native menu (Export for Playwright…) at the cursor */
+    showMenu: (id: string): Promise<void> => ipcRenderer.invoke('session:showMenu', id)
   },
 
   // Recently closed tabs and sessions (Cmd/Ctrl+Shift+T); null when nothing can be reopened
@@ -180,8 +184,11 @@ const api = {
   },
   // Playwright
   playwright: {
-    export: (sessionId: string) => ipcRenderer.invoke('playwright:export', sessionId),
-    import: () => ipcRenderer.invoke('playwright:import')
+    /** Confirm + Save dialog in main; the result holds the chosen path and counts only */
+    export: (sessionId: string): Promise<ExportOutcome> => ipcRenderer.invoke('playwright:export', sessionId),
+    import: () => ipcRenderer.invoke('playwright:import'),
+    /** A login file was saved (from any entry point, the agent included) */
+    onExported: (callback: (data: PlaywrightExportedEvent) => void) => subscribe('playwright:exported', callback)
   }
 }
 

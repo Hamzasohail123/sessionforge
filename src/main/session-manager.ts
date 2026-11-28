@@ -7,6 +7,7 @@ import { join } from 'path'
 import { app } from 'electron'
 import { getChromeUserAgent } from './user-agent'
 import { toElectronCookie, type CookieInput, type StorageStateInput } from './import-payload'
+import { buildStorageState, type BuiltStorageState } from './storage-state'
 
 export interface CookieImportCounts {
   imported: number
@@ -179,37 +180,20 @@ export class SessionManager {
     return ses
   }
 
-  async exportToPlaywright(sessionId: string): Promise<PlaywrightStorageState> {
+  /**
+   * The session's cookies plus the localStorage the caller read from its open tabs, as a Playwright
+   * storageState (buildStorageState: per-cookie check, caps, self-check). Values are never logged.
+   */
+  async exportToPlaywright(
+    sessionId: string,
+    collected: { origins: PlaywrightStorageState['origins']; failedOrigins: number }
+  ): Promise<BuiltStorageState> {
     const electronSession = this.getElectronSession(sessionId)
     if (!electronSession) {
       throw new Error('Session not found')
     }
-
-    // Get cookies
     const cookies = await electronSession.cookies.get({})
-    const playwrightCookies = cookies.map((cookie) => ({
-      name: cookie.name,
-      value: cookie.value,
-      domain: cookie.domain || '',
-      path: cookie.path || '/',
-      expires: cookie.expirationDate || -1,
-      httpOnly: cookie.httpOnly || false,
-      secure: cookie.secure || false,
-      sameSite: (cookie.sameSite as 'Strict' | 'Lax' | 'None') || 'Lax'
-    }))
-
-    // Get localStorage for all origins
-    const origins: PlaywrightStorageState['origins'] = []
-    
-    // Note: Electron doesn't provide direct localStorage access
-    // This would need to be captured from the renderer or during navigation
-    // For now, returning empty origins array
-    // TODO: Implement localStorage capture via executeJavaScript on WebContents
-
-    return {
-      cookies: playwrightCookies,
-      origins
-    }
+    return buildStorageState({ cookies, origins: collected.origins, failedOrigins: collected.failedOrigins })
   }
 
   /**

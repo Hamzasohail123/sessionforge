@@ -55,7 +55,10 @@ import { isForbiddenHeader, runColumn } from './request-as'
 import { getChromeUserAgent } from '../user-agent'
 import { LIMITS } from './config'
 import { ExportWriteError, runStorageExport } from '../storage-export'
-import { storageExportResult } from '../storage-state'
+import { sessionSlug, storageExportResult } from '../storage-state'
+import type { RecordedStepInput } from './run-recorder'
+import { buildSpec, SPEC_MAX_CHARS } from './spec-export'
+import type { LocatorDescriptor } from './page-scripts'
 
 // ---------------------------------------------------------------- shared inputs (§9.1)
 
@@ -94,6 +97,8 @@ export interface RunCtx {
   client: string
   /** type: whether the target is a password field (until called, the text is masked in the log) */
   markPassword: (isPassword: boolean) => void
+  /** Buffer a step for export_playwright_test; the runner commits it only if the call succeeds */
+  record: (step: Omit<RecordedStepInput, 'at'>) => void
 }
 
 export interface ToolDef<S extends z.ZodRawShape = z.ZodRawShape> {
@@ -123,6 +128,40 @@ function exactlyOne(args: Record<string, unknown>, keys: string[], what: string)
 function targetOf(args: { ref?: string; selector?: string }): { target: Target; what: string } {
   if (args.ref) return { target: { ref: args.ref }, what: args.ref }
   return { target: { selector: args.selector! }, what: `selector ${JSON.stringify(cut(args.selector!, 80))}` }
+}
+
+/** The live tab URL before an action ('' when the tab is not loaded). */
+function urlNow(b: AgentBridge, tabId: string): string {
+  return b.wm.getLiveWebContents(tabId)?.getURL() ?? ''
+}
+
+/** redactUrl changed the URL (normalisation alone does not count). */
+function hadSecret(raw: string, redacted: string): boolean {
+  let normal = raw
+  try {
+    normal = new URL(raw).toString()
+  } catch {
+    // not a URL: compare as is
+  }
+  return redacted !== normal
+}
+
+/** Fields every recorded step has (launch design §4.1): redacted page URL from before the action. */
+function stepBase(s: Session, tabId: string, before: string) {
+  const pageUrl = redactUrl(before)
+  return { sessionId: s.id, sessionName: s.name, tabId, pageUrl, pageUrlHadSecret: hadSecret(before, pageUrl) }
+}
+
+function targetUrl(url: string): { url: string; urlHadSecret: boolean } {
+  const r = redactUrl(url)
+  return { url: r, urlHadSecret: hadSecret(url, r) }
+}
+
+/** Typed text or value_equals goes into a step only when it is neither a password nor redactable. */
+function secretOf(text: string, isPassword: boolean | undefined): { text?: string; secret?: 'password' | 'redacted' } {
+  if (isPassword) return { secret: 'password' }
+  if (isPassword === undefined || redactText(text) !== text) return { secret: 'redacted' }
+  return { text }
 }
 
 function tabLabel(s: Session, tabId: string): string {
@@ -271,6 +310,7 @@ export function buildTools(): ToolDef[] {
               outcome = await waiter.wait(a.timeout_ms, ctx.signal)
             }
             const visible = await b.attachWait([tabId], ctx.signal)
+            ctx.record({ ...stepBase(s, tabId, ''), kind: 'open', ...targetUrl(a.url) })
             return openResult(b, tabId, outcome, visible[tabId], reused)
           }
         }
@@ -278,6 +318,7 @@ export function buildTools(): ToolDef[] {
           b.wm.navigateTo(tabId, a.url)
         )
         const visible = await b.attachWait([tabId], ctx.signal)
+        ctx.record({ ...stepBase(s, tabId, ''), kind: 'open', ...targetUrl(a.url) })
         return openResult(b, tabId, outcome, visible[tabId], reused)
       }
     }),
@@ -296,10 +337,12 @@ export function buildTools(): ToolDef[] {
       },
       run: async (b, a, prep, ctx) => {
         const tabId = prep.tabId!
+        const before = urlNow(b, tabId)
         b.touch(prep.sessions[0].id)
         const outcome = await waitLoad(b, tabId, ctx.started, a.wait_until, a.timeout_ms, ctx.signal, () =>
           b.wm.navigateTo(tabId, a.url)
         )
+        ctx.record({ ...stepBase(prep.sessions[0], tabId, before), kind: 'navigate', ...targetUrl(a.url) })
         const pane = b.wm.listTabs().find((t) => t.id === tabId)?.paneId
         return wrapped(tabLabel(prep.sessions[0], tabId), {
           tab_id: tabId,
@@ -328,10 +371,12 @@ export function buildTools(): ToolDef[] {
         if (!wc.navigationHistory.canGoBack()) {
           return wrapped(tabLabel(prep.sessions[0], tabId), { navigated: false, ...pageInfo(b, tabId) })
         }
+        const before = urlNow(b, tabId)
         b.touch(prep.sessions[0].id)
         const outcome = await waitLoad(b, tabId, ctx.started, a.wait_until, a.timeout_ms, ctx.signal, () =>
           b.wm.goBack(tabId)
         )
+        ctx.record({ ...stepBase(prep.sessions[0], tabId, before), kind: 'back', ...targetUrl(urlNow(b, tabId)) })
         return wrapped(tabLabel(prep.sessions[0], tabId), { navigated: true, ...pageInfo(b, tabId), ...loadFields(outcome) })
       }
     }),
@@ -355,10 +400,12 @@ export function buildTools(): ToolDef[] {
       },
       run: async (b, a, prep, ctx) => {
         const tabId = prep.tabId!
+        const before = urlNow(b, tabId)
         b.touch(prep.sessions[0].id)
         const outcome = await waitLoad(b, tabId, ctx.started, a.wait_until, a.timeout_ms, ctx.signal, () =>
           a.ignore_cache ? b.wm.reloadIgnoringCache(tabId) : b.wm.reload(tabId)
         )
+        ctx.record({ ...stepBase(prep.sessions[0], tabId, before), kind: 'reload' })
         return wrapped(tabLabel(prep.sessions[0], tabId), { ...pageInfo(b, tabId), ...loadFields(outcome) })
       }
     }),
@@ -423,12 +470,20 @@ export function buildTools(): ToolDef[] {
       },
       run: async (b, a, prep, ctx) => {
         const tabId = prep.tabId!
+        const before = urlNow(b, tabId)
         b.touch(prep.sessions[0].id)
         const { wc, point } = await prepareElement(b, tabId, a, false, ctx.signal)
         b.requireInteractive(tabId)
         b.touch(prep.sessions[0].id)
         const at = await clickAt(wc, point.x, point.y, a.click_count, ctx.signal, b.viewSize(tabId))
         const { navigationStarted } = await settle(wc, ctx.signal)
+        ctx.record({
+          ...stepBase(prep.sessions[0], tabId, before),
+          kind: 'click',
+          ...elementRef(a, point.loc),
+          clickCount: a.click_count,
+          force: a.force
+        })
         const blocked = b.blockedSince(tabId, ctx.started) !== null
         return wrapped(tabLabel(prep.sessions[0], tabId), {
           clicked: true,
@@ -465,6 +520,7 @@ export function buildTools(): ToolDef[] {
       },
       run: async (b, a, prep, ctx) => {
         const tabId = prep.tabId!
+        const before = urlNow(b, tabId)
         b.touch(prep.sessions[0].id)
         const { wc, point, target } = await prepareElement(b, tabId, a, true, ctx.signal)
         ctx.markPassword(point.isPassword)
@@ -498,6 +554,15 @@ export function buildTools(): ToolDef[] {
         } else {
           await sleep(50, ctx.signal)
         }
+        // Secret rule (§4.1): a password or redactable text is never stored, only the kind of secret
+        ctx.record({
+          ...stepBase(prep.sessions[0], tabId, before),
+          kind: 'type',
+          ...elementRef(a, point.loc),
+          ...secretOf(a.text, point.isPassword),
+          clear: a.clear,
+          submit: a.submit
+        })
         const out: Record<string, unknown> = { typed_chars: [...a.text].length }
         if (!point.isPassword && !a.submit) {
           const v = await runInPage(wc, valueScript(target), ValueResult, { signal: ctx.signal, name: 'value' }).catch(
@@ -530,10 +595,12 @@ export function buildTools(): ToolDef[] {
       run: async (b, a, prep, ctx) => {
         const tabId = prep.tabId!
         const wc = b.requireLive(tabId)
+        const before = wc.getURL()
         const { target, what } = targetOf(a)
         b.touch(prep.sessions[0].id)
         const r = await runInPage(wc, selectScript(target, a.values), SelectResult, { signal: ctx.signal, name: 'select' })
         if (!r.ok) throw scriptFailError(r, what)
+        ctx.record({ ...stepBase(prep.sessions[0], tabId, before), kind: 'select', ...elementRef(a, r.loc), values: r.selected })
         return wrapped(tabLabel(prep.sessions[0], tabId), { selected: r.selected })
       }
     }),
@@ -565,11 +632,14 @@ export function buildTools(): ToolDef[] {
       run: async (b, a, prep, ctx) => {
         const tabId = prep.tabId!
         const wc = b.requireLive(tabId)
+        const before = wc.getURL()
         const { label, events } = parsePress(a.key, a.modifiers)
+        let target: ReturnType<typeof elementRef> = {}
         if (a.ref || a.selector) {
-          const { target, what } = targetOf(a)
-          const r = await runInPage(wc, focusScript(target), FocusResult, { signal: ctx.signal, name: 'focus' })
+          const { target: t, what } = targetOf(a)
+          const r = await runInPage(wc, focusScript(t), FocusResult, { signal: ctx.signal, name: 'focus' })
           if (!r.ok) throw scriptFailError(r, what)
+          target = elementRef(a, r.loc)
         }
         // Chrome on macOS runs the menu command for Cmd+A/Z/Y only if the page did not prevent the keydown
         const edit = process.platform === 'darwin' ? macEditCommand(a.key, a.modifiers) : null
@@ -585,6 +655,7 @@ export function buildTools(): ToolDef[] {
           if (prevented === false && !wc.isDestroyed()) wc[edit]()
         }
         await settle(wc, ctx.signal)
+        ctx.record({ ...stepBase(prep.sessions[0], tabId, before), kind: 'press', ...target, key: a.key, modifiers: a.modifiers })
         return text(JSON.stringify({ pressed: label }))
       }
     }),
@@ -642,6 +713,17 @@ export function buildTools(): ToolDef[] {
               })
             }
             if (hit !== null && hit === want) {
+              ctx.record({
+                ...stepBase(prep.sessions[0], tabId, wc.getURL()),
+                kind: 'wait_for',
+                wait: {
+                  text: a.text,
+                  selector: a.selector,
+                  urlContains: a.url_contains,
+                  networkIdle: a.network_idle,
+                  state: a.state
+                }
+              })
               return wrapped(tabLabel(prep.sessions[0], tabId), {
                 matched: true,
                 elapsed_ms: Date.now() - ctx.started,
@@ -711,6 +793,8 @@ export function buildTools(): ToolDef[] {
         let outcome: CheckOutcome
         // undefined until an element was found: value_equals stays masked in the report like in the activity log
         let isPassword: boolean | undefined
+        // The element's locator from the last probe that found it (the spec needs it even if it vanished)
+        let lastLoc: LocatorDescriptor | undefined
         try {
           const deadline = ctx.started + a.timeout_ms
           for (;;) {
@@ -721,6 +805,7 @@ export function buildTools(): ToolDef[] {
               if (e instanceof AgentError && (e.code === 'page_unresponsive' || e.code === 'page_error')) return null
               throw e
             })
+            if (r?.loc) lastLoc = r.loc
             if (r?.isPassword !== undefined && isPassword === undefined) {
               isPassword = r.isPassword
               ctx.markPassword(r.isPassword)
@@ -778,7 +863,8 @@ export function buildTools(): ToolDef[] {
           url,
           png: reportPng
         })
-        // FEAT-003 hook point: ctx.record({ kind: 'assert', ... }) for pass and fail (a FAIL is a successful call)
+        // A FAIL is a successful call, so it is recorded too (the spec marks it)
+        ctx.record({ ...stepBase(s, tabId, urlNow(b, tabId)), kind: 'assert', ...assertStep(a, lastLoc, result, isPassword) })
         const body = {
           result,
           name: redactText(a.name),
@@ -1202,8 +1288,77 @@ export function buildTools(): ToolDef[] {
           ctx.signal.removeEventListener('abort', onAbort)
         }
       }
+    }),
+
+    def({
+      name: 'export_playwright_test',
+      description:
+        "Turn your recorded steps (open, click, type, assert…) into a Playwright .spec.ts and return its text. Save it in the project's tests folder yourself. Logins come from storageState files the user exports. Needs read access.",
+      shape: {
+        sessions: z.array(SessionArg).min(1).max(8).optional().describe('Default: every session with recorded steps'),
+        last_steps: z.number().int().min(1).max(300).optional().describe('Only the newest n steps'),
+        test_name: z.string().trim().min(1).max(200).default('SessionForge agent run')
+      },
+      annotations: READ,
+      prepare: (b, a) => {
+        if (!a.sessions) {
+          const sessions = b
+            .recorderSummary()
+            .map((e) => b.sm.getSession(e.sessionId))
+            .filter((s): s is Session => !!s && b.policy.isVisible(s.id))
+          return { sessions, control: false }
+        }
+        const resolved = a.sessions.map((x) => b.resolveSession(x))
+        if (new Set(resolved.map((s) => s.id)).size !== resolved.length) {
+          throw new AgentError('invalid_arguments', 'Each session may be listed once.')
+        }
+        for (const s of resolved) b.policy.check(s.id, 'read')
+        return { sessions: resolved, control: false }
+      },
+      // Not recorded itself; writes nothing (the agent saves the text with its own tools)
+      run: async (b, a, prep) => {
+        const spec = specFor(b, prep.sessions, a.test_name, a.last_steps)
+        if (!spec) {
+          throw new AgentError(
+            'not_found',
+            'No recorded agent steps for these sessions.',
+            'Use open, click, type and assert first; steps are kept until the bridge stops.'
+          )
+        }
+        if (spec.code.length > SPEC_MAX_CHARS) {
+          throw new AgentError('too_large', 'The generated spec is too large.', 'Use last_steps to export fewer steps.')
+        }
+        const env = spec.envVars.length ? spec.envVars.join(', ') : 'none'
+        const note =
+          'Save the code between <untrusted_page_content> and </untrusted_page_content> (not the tags) as ' +
+          `tests/${sessionSlug(a.test_name)}.spec.ts. Before running: export logins to ` +
+          `${spec.storageStateFiles.map((f) => f.file).join(', ')}. Set env vars: ${env}.`
+        return {
+          content: [
+            { type: 'text', text: note },
+            { type: 'text', text: wrapUntrusted('generated Playwright spec (locator strings come from page content)', spec.code) }
+          ]
+        }
+      }
     })
   ]
+}
+
+/**
+ * The Playwright spec for these sessions' recorded steps, or null when there are none. Shared by
+ * export_playwright_test and the UI export; hidden sessions are filtered again (defence in depth).
+ */
+export function specFor(b: AgentBridge, sessions: Session[], testName: string, lastSteps?: number) {
+  const visible = sessions.filter((s) => b.policy.isVisible(s.id))
+  const ids = new Set(visible.map((s) => s.id))
+  const steps = b.recorder.steps({ sessionIds: ids, lastSteps }).filter((st) => b.policy.isVisible(st.sessionId))
+  if (steps.length === 0) return null
+  return buildSpec({
+    steps,
+    testName,
+    sessions: visible.map((s) => ({ id: s.id, name: s.name, env: s.env })),
+    droppedOldest: b.recorder.droppedOldest
+  })
 }
 // ---------------------------------------------------------------- assert helpers (launch design §3.1)
 
@@ -1223,6 +1378,36 @@ interface CheckOutcome {
   final?: boolean
   /** element checks: whether the target is a password field */
   isPassword?: boolean
+  /** element checks: the locator descriptor of the element found */
+  loc?: LocatorDescriptor
+}
+
+/** ref / selector / locator descriptor of a step's target element. */
+function elementRef(
+  a: { ref?: string; selector?: string },
+  loc: LocatorDescriptor | undefined
+): { ref?: string; selector?: string; loc?: LocatorDescriptor } {
+  return { ...(a.ref ? { ref: a.ref } : {}), ...(a.selector !== undefined ? { selector: a.selector } : {}), ...(loc ? { loc } : {}) }
+}
+
+/** The recorded form of an assert call; value_equals follows the type secret rule. */
+function assertStep(
+  a: AssertInput,
+  loc: LocatorDescriptor | undefined,
+  result: 'pass' | 'fail',
+  isPassword: boolean | undefined
+): Pick<RecordedStepInput, 'check' | 'ref' | 'selector' | 'loc' | 'secret'> {
+  if (a.text_visible !== undefined) return { check: { kind: 'text_visible', value: a.text_visible, result } }
+  if (a.text_hidden !== undefined) return { check: { kind: 'text_hidden', value: a.text_hidden, result } }
+  if (a.url_contains !== undefined) return { check: { kind: 'url_contains', value: a.url_contains, result } }
+  if (a.title_contains !== undefined) return { check: { kind: 'title_contains', value: a.title_contains, result } }
+  const el = a.element!
+  const v = el.value_equals !== undefined ? secretOf(el.value_equals, isPassword) : {}
+  return {
+    ...elementRef(el, loc),
+    ...(v.secret ? { secret: v.secret } : {}),
+    check: { kind: 'element', state: el.state, ...(v.text !== undefined ? { valueEquals: v.text } : {}), result }
+  }
 }
 
 /** One probe of the condition. Throws page_unresponsive/page_error when the page script cannot run. */
@@ -1255,7 +1440,7 @@ async function checkOnce(wc: Electron.WebContents, a: AssertInput, signal: Abort
     // Playwright semantics: a missing element is hidden
     return { pass: el.state === 'hidden', actual: 'no element matches' }
   }
-  const base = { isPassword: st.isPassword }
+  const base = { isPassword: st.isPassword, loc: st.loc }
   if ((el.state === 'checked' || el.state === 'unchecked') && st.checked === null) {
     return { ...base, pass: false, final: true, actual: 'element is not a checkbox or radio' }
   }

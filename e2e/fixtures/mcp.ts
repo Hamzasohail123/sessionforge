@@ -27,7 +27,8 @@ export const TOOL_NAMES = [
   'get_layout',
   'set_layout',
   'export_storage_state',
-  'assert'
+  'assert',
+  'export_playwright_test'
 ]
 
 export const bridgeScript = join(projectRoot, 'bin', 'sessionforge-mcp.mjs')
@@ -127,6 +128,16 @@ export function parseCsv(text: string): string[][] {
     out.push(rec)
   }
   return out
+}
+
+/** The text between '<untrusted_page_content>\n' and the last '\n</untrusted_page_content>' (throws when missing). */
+export function unwrapUntrusted(text: string): string {
+  const open = '<untrusted_page_content>\n'
+  const close = '\n</untrusted_page_content>'
+  const start = text.indexOf(open)
+  const end = text.lastIndexOf(close)
+  if (start < 0 || end < start + open.length) throw new Error('No <untrusted_page_content> block in the text')
+  return text.slice(start + open.length, end)
 }
 
 /** JSON inside the untrusted wrapper (or the whole text) when it parses. */

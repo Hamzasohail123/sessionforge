@@ -94,6 +94,12 @@ export type ReportExportOutcome =
   | { saved: true; path: string; rows: number; screenshots: number }
   | { saved: false; reason: 'cancelled' | 'busy' | 'empty' }
 
+/** agent:recorder:summary and the agent:recorder event: recorded steps per visible session. */
+export type RecorderSummary = Array<{ sessionId: string; sessionName: string; steps: number }>
+/** agent:recorder:exportSpec: the path and the login files the spec needs. */
+export type SpecExportOutcome =
+  | { saved: true; path: string; loginFiles: string[] }
+  | { saved: false; reason: 'cancelled' | 'busy' | 'empty' }
 export interface AgentPresenceEvent {
   tabId: string
   sessionId: string

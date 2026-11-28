@@ -16,6 +16,8 @@ import type { ExportService } from '../save-dialog'
 import { WebRequestHub, type HubEvent } from '../web-request-hub'
 import { LIMITS, SERVER_INSTRUCTIONS, resolveMcpPort } from './config'
 import { TestReport, type ReportRowInput, type Totals } from './test-report'
+import { RunRecorder, type RecordedStepInput, type RecorderSummaryEntry } from './run-recorder'
+import { commitIfOk } from './record-commit'
 import { AgentError, INTERNAL_ERROR, toToolResult } from './errors'
 import { checkRequest, type RejectReason } from './http-guard'
 import { AgentPolicy } from './policy'
@@ -106,6 +108,8 @@ export class AgentBridge {
   readonly report = new TestReport()
   /** Shared by screenshot (runner bucket switch) and assert evidence (taken in run; no image when empty) */
   readonly screenshotBucket = new TokenBucket(5, 1)
+  /** Successful agent steps for export_playwright_test and the UI spec export (in memory, cleared on stop) */
+  readonly recorder = new RunRecorder()
 
   private readonly db: DatabaseManager
   private readonly port: number
@@ -240,6 +244,8 @@ export class AgentBridge {
       this.refBase.clear()
       this.report.clear()
       this.broadcastReport(null)
+      this.recorder.clear()
+      this.broadcastRecorder()
       if (reason !== 'quit') this.setState('off')
       else this.state = 'off'
       console.log('[agent] stopped')
@@ -353,11 +359,22 @@ export class AgentBridge {
     return this.activity.list()
   }
 
-  /** Activity "Clear": the activity log and the test report (FEAT-003 adds the recorder). */
+  /** Activity "Clear": the activity log, the test report and the recorded steps. */
   clearActivity(): void {
     this.activity.clear()
     this.report.clear()
     this.broadcastReport(null)
+    this.recorder.clear()
+    this.broadcastRecorder()
+  }
+
+  /** Recorded steps per session, only for sessions agents can still see. */
+  recorderSummary(): RecorderSummaryEntry[] {
+    return this.recorder.summary().filter((e) => this.policy.isVisible(e.sessionId))
+  }
+
+  private broadcastRecorder(): void {
+    this.broadcast('agent:recorder', this.recorderSummary())
   }
 
   /** The report card's own Clear: the report only. */
@@ -437,9 +454,11 @@ export class AgentBridge {
         this.networkLog.dropTab(t.id)
       }
     }
-    // Data from a hidden or removed session is gone from the report too
+    // Data from a hidden or removed session is gone from the report and the recorder too
     this.report.dropSession(sessionId)
     this.broadcastReport(null)
+    this.recorder.dropSession(sessionId)
+    this.broadcastRecorder()
   }
 
   private sessionOfTab(tabId: string): string | null {
@@ -646,6 +665,8 @@ export class AgentBridge {
     let unregister: (() => void) | null = null
     let presence: string[] = []
     let isPassword: boolean | undefined
+    // Steps of this call; committed only after run() resolved (failed or aborted calls record nothing)
+    const steps: RecordedStepInput[] = []
     const controller = new AbortController()
     const onClientAbort = () => controller.abort(new AgentError('stopped', 'The client cancelled the call.'))
     try {
@@ -678,8 +699,16 @@ export class AgentBridge {
         signal: controller.signal,
         started,
         client,
-        markPassword: (v) => (isPassword = v)
+        markPassword: (v) => (isPassword = v),
+        record: (step) => {
+          steps.push({ ...step, at: Date.now() })
+        }
       })
+      // A session hidden or removed during the call keeps nothing in the recorder
+      const visible = steps.filter((st) => this.policy.isVisible(st.sessionId))
+      if (commitIfOk(visible, controller.signal.aborted ? 'aborted' : 'ok', (c) => this.recorder.commit(c)) > 0) {
+        this.broadcastRecorder()
+      }
       this.logActivity(def.name, rawArgs, prep, client, 'ok', undefined, started, isPassword)
       return this.withSignInNote(result, prep)
     } catch (e) {

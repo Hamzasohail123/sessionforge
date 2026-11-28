@@ -34,7 +34,9 @@ import type {
   ApprovalPreview,
   EditorApprovalInfo,
   ExportOutcome,
+  RecorderSummary,
   ReportExportOutcome,
+  SpecExportOutcome,
   Snippet,
   SnippetKind,
   TestReportRow,
@@ -142,6 +144,13 @@ const api = {
       exportCsv: (): Promise<ReportExportOutcome> => ipcRenderer.invoke('agent:report:exportCsv')
     },
     onReport: (callback: (data: AgentReportEvent) => void) => subscribe('agent:report', callback),
+    // Recorded agent steps → Playwright spec; the file path is picked in a Save dialog in main
+    recorder: {
+      summary: (): Promise<RecorderSummary> => ipcRenderer.invoke('agent:recorder:summary'),
+      exportSpec: (input: { sessionIds: string[] }): Promise<SpecExportOutcome> =>
+        ipcRenderer.invoke('agent:recorder:exportSpec', input)
+    },
+    onRecorder: (callback: (data: RecorderSummary) => void) => subscribe('agent:recorder', callback),
     // Editor approval presets: only ids (and the previewed hash) cross; main picks the file and validates
     getApprovals: (): Promise<EditorApprovalInfo[]> => ipcRenderer.invoke('agent:getApprovals'),
     previewApproval: (input: ApprovalPick): Promise<ApprovalPreview> => ipcRenderer.invoke('agent:previewApproval', input),

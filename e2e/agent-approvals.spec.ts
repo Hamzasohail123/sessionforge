@@ -13,7 +13,17 @@ test.describe.configure({ mode: 'serial' })
 let ctx: AppCtx
 const SEEDED_TOKEN = 'sfa_' + 'S'.repeat(43)
 // Tool order of the bridge's readOnlyToolNames() (buildTools order)
-const RO = ['list_sessions', 'snapshot', 'wait_for', 'assert', 'screenshot', 'console_logs', 'network_log', 'get_layout']
+const RO = [
+  'list_sessions',
+  'snapshot',
+  'wait_for',
+  'assert',
+  'screenshot',
+  'console_logs',
+  'network_log',
+  'get_layout',
+  'export_playwright_test'
+]
 /** The read-only preset before the launch build (no assert) */
 const OLD_RO = ['list_sessions', 'snapshot', 'wait_for', 'screenshot', 'console_logs', 'network_log', 'get_layout']
 const CURSOR = `// my Cursor permissions
@@ -246,14 +256,14 @@ test('IPC rejects unknown ids, extra keys, malformed hashes and a stale preview'
   const copy = await ctx.page.evaluate(() => window.api.agent.copyApprovalText({ editor: 'nano', preset: 'all' } as never).then(() => 'resolved', (e: Error) => e.message))
   expect(copy).toContain('Invalid input')
 })
-test('a read-only preset written before assert existed is not read-only; re-applying it writes 8 names', async () => {
+test('a read-only preset written before assert existed is not read-only; re-applying it writes 9 names', async () => {
   writeFileSync(file('claude'), JSON.stringify({ permissions: { allow: OLD_RO.map((t) => `mcp__sessionforge__${t}`) } }, null, 2))
   await openSettings(ctx, 'editors')
   await ctx.page.click('[data-testid="agent-editor-claude"]')
   await expect(ctx.page.locator('[data-testid="approval-state-claude"]')).toHaveText('Custom')
   await applyPreset('claude', 'readOnly')
   const allow = parseJsonc(read('claude')).permissions.allow as string[]
-  expect(allow).toHaveLength(8)
+  expect(allow).toHaveLength(9)
   expect(allow).toEqual(RO.map((t) => `mcp__sessionforge__${t}`))
   await closeSettings(ctx)
   writeFileSync(file('claude'), CLAUDE)

@@ -5,7 +5,7 @@ import { callMain } from '../../lib/ipc'
 import { cn } from '../../lib/utils'
 import { toast } from '../ui/use-toast'
 import { Badge, SettingsCard, SettingsPage } from './shared'
-import { useActivity, useAgentBridgeData, useReport } from './agent-data'
+import { useActivity, useAgentBridgeData, useRecorder, useReport } from './agent-data'
 const OUTCOME_TONE = { ok: 'green', error: 'red', denied: 'amber' } as const
 const RESULT_TONE = { pass: 'green', fail: 'red' } as const
 function TestReportCard() {
@@ -92,6 +92,62 @@ function TestReportCard() {
     </SettingsCard>
   )
 }
+/** Recorded agent steps → a Playwright spec (launch design §4.4). All sessions start checked. */
+function PlaywrightTestCard() {
+  const { data: summary = [] } = useRecorder()
+  const [unchecked, setUnchecked] = useState<Set<string>>(new Set())
+  const checked = summary.filter((s) => !unchecked.has(s.sessionId))
+  const toggle = (id: string) =>
+    setUnchecked((u) => {
+      const n = new Set(u)
+      if (n.has(id)) n.delete(id)
+      else n.add(id)
+      return n
+    })
+  const exportSpec = async () => {
+    const o = await callMain(window.api.agent.recorder.exportSpec({ sessionIds: checked.map((s) => s.sessionId).slice(0, 8) }))
+    if (!o) return
+    if (o.saved) toast({ title: 'Saved the Playwright test', description: `${o.path}. Export these logins first: ${o.loginFiles.join(', ')}` })
+    else if (o.reason === 'busy') toast({ title: 'Another export is already open', description: 'Finish or cancel it first.' })
+    else if (o.reason === 'cancelled') toast({ title: 'Export cancelled' })
+    else toast({ title: 'No recorded steps to export yet' })
+  }
+  return (
+    <SettingsCard
+      testid="spec-card"
+      title="Playwright test"
+      description="The agent's successful steps (open, click, type, assert…) as a .spec.ts. Kept in memory until the bridge stops."
+      action={
+        <Button size="sm" variant="outline" data-testid="export-spec" disabled={checked.length === 0} onClick={() => void exportSpec()}>
+          Export Playwright test…
+        </Button>
+      }
+    >
+      {summary.length === 0 ? (
+        <p data-testid="spec-empty" className="text-[13px] text-muted-foreground">
+          No recorded steps yet.
+        </p>
+      ) : (
+        <ul className="space-y-1 text-[13px]">
+          {summary.map((s) => (
+            <li key={s.sessionId}>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  data-testid={`spec-session-${s.sessionId}`}
+                  checked={!unchecked.has(s.sessionId)}
+                  onChange={() => toggle(s.sessionId)}
+                  className="h-4 w-4 accent-[hsl(var(--primary))]"
+                />
+                {s.sessionName} ({s.steps} {s.steps === 1 ? 'step' : 'steps'})
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+    </SettingsCard>
+  )
+}
 export function ActivityPanel() {
   const { queryClient } = useAgentBridgeData()
   const { data: activity = [] } = useActivity()
@@ -106,9 +162,10 @@ export function ActivityPanel() {
   return (
     <SettingsPage>
       <TestReportCard />
+      <PlaywrightTestCard />
       <SettingsCard
         title="Agent activity"
-        description="Every tool call, newest first. Kept in memory only, with secrets redacted. Clear also clears the test report."
+        description="Every tool call, newest first. Kept in memory only, with secrets redacted. Clear also clears the test report and the recorded steps."
         action={
           <Button
             size="sm"
@@ -118,6 +175,7 @@ export function ActivityPanel() {
               callMain(window.api.agent.clearActivity()).then(() => {
                 queryClient.setQueryData(['agent-activity'], [])
                 void queryClient.invalidateQueries({ queryKey: ['agent-report'] })
+                void queryClient.invalidateQueries({ queryKey: ['agent-recorder'] })
               })
             }
           >

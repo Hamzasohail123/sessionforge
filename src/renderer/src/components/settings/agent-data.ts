@@ -8,6 +8,7 @@ import type {
   AgentSessionGrant,
   EditorApprovalInfo,
   EditorId,
+  RecorderSummary,
   Snippet,
   SnippetKind,
   TestReportRow,
@@ -65,6 +66,9 @@ export interface ReportData {
 }
 export function useReport() {
   return useQuery<ReportData>({ queryKey: ['agent-report'], queryFn: () => window.api.agent.report.list() })
+}
+export function useRecorder() {
+  return useQuery<RecorderSummary>({ queryKey: ['agent-recorder'], queryFn: () => window.api.agent.recorder.summary() })
 }
 export function useApprovals() {
   return useQuery<EditorApprovalInfo[]>({ queryKey: ['agent-approvals'], queryFn: () => window.api.agent.getApprovals() })

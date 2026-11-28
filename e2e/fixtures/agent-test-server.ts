@@ -116,6 +116,44 @@ const STATES_HTML = `<!doctype html><html><head><title>States</title></head>
 <div aria-disabled="true"><button id="aria-child">Aria child</button></div>
 <div id="role-checkbox" role="checkbox" aria-checked="true" tabindex="0">Role checkbox</div>
 <div id="plain">Plain</div>
+<!-- Locator fixtures (launch design §1.4 count rules, impl-plan finding 1) -->
+<label for="by-label">Email address</label><input id="by-label">
+<span id="lbl-text">Email address</span><input id="by-labelledby" aria-labelledby="lbl-text">
+<input id="with-list" list="fruits" aria-label="Fruit"><datalist id="fruits"><option value="Apple"></option></datalist>
+<div id="nest"><span id="nested">Nested text</span></div>
+<input id="submit-save" type="submit" value="Store"> <button id="button-save">Store</button>
+<a id="title-link" href="#x" title="Go to dashboard">Home</a>
+<div id="editable" contenteditable>Editable area</div>
+<button id="img-button" style="width:40px;height:24px"><img alt="Close" width="16" height="16" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></button>
+</body></html>`
+
+/** Feature B round trip (launch design §4.6 step 1): server-rendered by the role cookie. */
+function teamHtml(role: string | null): string {
+  return `<!doctype html><html><head><title>Team</title></head>
+<body style="margin:8px;font:16px sans-serif">
+<h1>Team notes</h1>
+${role === 'admin' ? '<h2>Admin panel</h2>' : ''}
+<label for="note">Note</label>
+<textarea id="note" data-testid="note"></textarea>
+<button id="save" type="button">Save</button>
+<p id="saved"></p>
+<button type="button" class="del">Delete</button>
+<button type="button" class="del">Delete</button>
+<p id="status"></p>
+<label for="pin">PIN</label>
+<input id="pin" type="password">
+<script>
+document.getElementById('save').addEventListener('click', () => {
+  document.getElementById('saved').textContent = 'Saved: ' + document.getElementById('note').value })
+for (const b of document.querySelectorAll('.del')) b.addEventListener('click', () => { document.getElementById('status').textContent = 'Deleted' })
+</script>
+</body></html>`
+}
+
+/** Finding 3: describeEl stays bounded on a page with more than 20 000 elements. */
+const BIG_HTML = `<!doctype html><html><head><title>Big</title></head><body style="margin:8px">
+<button id="target">Same</button>
+${'<button>Same</button>'.repeat(20_000)}
 </body></html>`
 
 export async function startAgentTestServer(): Promise<AgentTestServer> {
@@ -160,6 +198,10 @@ export async function startAgentTestServer(): Promise<AgentTestServer> {
         return send(200, 'text/html; charset=utf-8', CHECKS_HTML)
       case '/states':
         return send(200, 'text/html; charset=utf-8', STATES_HTML)
+      case '/team':
+        return send(200, 'text/html; charset=utf-8', teamHtml(cookieOf(req.headers, 'role')))
+      case '/big':
+        return send(200, 'text/html; charset=utf-8', BIG_HTML)
       case '/api/whoami':
         return json(200, { user }, { 'set-cookie': 'seen=1; Path=/' })
       case '/api/admin':

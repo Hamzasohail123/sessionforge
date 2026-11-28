@@ -24,6 +24,7 @@ import {
   parseCsv,
   setGrant,
   stdioClient,
+  unwrapUntrusted,
   type CallResult
 } from './fixtures/mcp'
 import type { Session } from '../src/main/types'
@@ -114,7 +115,17 @@ test('F2: enable via the UI, connect, list tools and sessions', async () => {
   // The read-only approval preset uses exactly the tools annotated readOnlyHint
   const readOnly = tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name)
   expect(readOnly.sort()).toEqual(
-    ['assert', 'console_logs', 'get_layout', 'list_sessions', 'network_log', 'screenshot', 'snapshot', 'wait_for'].sort()
+    [
+      'assert',
+      'console_logs',
+      'export_playwright_test',
+      'get_layout',
+      'list_sessions',
+      'network_log',
+      'screenshot',
+      'snapshot',
+      'wait_for'
+    ].sort()
   )
   const r = await call(client, 'list_sessions')
   expect(r.text).toContain('<untrusted_page_content>')
@@ -350,7 +361,7 @@ test('F10: stdio bridge lists tools, reports "not running", replays after re-ena
   const token = await bridgeToken(ctx)
   const stdio = await stdioClient(ctx, token)
   try {
-    expect((await stdio.listTools()).tools).toHaveLength(19)
+    expect((await stdio.listTools()).tools).toHaveLength(20)
     const r = await call(stdio, 'list_sessions')
     expect(r.json.sessions).toHaveLength(2)
 
@@ -525,6 +536,44 @@ test('F14: element states follow Playwright (opacity, visibility, size, fieldset
   expect(plain.json).toMatchObject({ result: 'fail', actual: 'element is not a checkbox or radio' })
   const missing = await check({ name: 'missing visible', element: { selector: '#missing', state: 'visible' }, timeout_ms: 300 })
   expect(missing.json).toMatchObject({ result: 'fail', actual: 'no element matches' })
+})
+
+test('F14: locators in the exported spec follow Playwright (role names, counts, no contenteditable role)', async () => {
+  // Alice is still on /states. Each click is exported alone (last_steps: 1); its line shows the chosen locator.
+  const clickLine = async (target: { ref: string } | { selector: string }): Promise<string> => {
+    const c = await call(client, 'click', { session: 'Alice', ...target })
+    expect(c.isError, c.text).toBe(false)
+    const r = await call(client, 'export_playwright_test', { sessions: ['Alice'], last_steps: 1 })
+    expect(r.isError, r.text).toBe(false)
+    const line = unwrapUntrusted(r.text)
+      .split('\n')
+      .find((l) => l.includes('.click('))
+    expect(line, r.text).toBeDefined()
+    return line!
+  }
+  const snap = await snapshot()
+  // Finding 1: Playwright names the link by its content ("Home"), not by its title like the snapshot
+  expect(await clickLine({ ref: refOf(snap, 'Go to dashboard') })).toContain('getByRole("link", { name: "Home", exact: true })')
+  // Finding 1: a contenteditable div has no role in Playwright; an image-only button's name is the alt text
+  const editable = await clickLine({ ref: refOf(snap, 'Editable area') })
+  expect(editable).not.toContain('getByRole')
+  expect(editable).toContain('getByText("Editable area", { exact: true })')
+  expect(await clickLine({ selector: '#img-button' })).not.toContain('getByRole')
+  // A label via aria-labelledby that duplicates a <label> text: label count 2, so no getByLabel
+  const byLabel = await clickLine({ ref: refOf(snap, 'Email address') })
+  expect(byLabel).not.toContain('getByLabel')
+  expect(byLabel).not.toContain('getByRole')
+  expect(byLabel).toContain('locator("#by-label")')
+  // input[list] is a combobox in Playwright: no role candidate, its aria-label is unique
+  const list = await clickLine({ ref: refOf(snap, 'Fruit') })
+  expect(list).not.toContain('getByRole')
+  expect(list).toContain('getByLabel("Fruit", { exact: true })')
+  // Nested <div><span>: only the innermost element counts, so the text is unique
+  expect(await clickLine({ selector: '#nested' })).toContain('getByText("Nested text", { exact: true })')
+  // input[type=submit][value=Store] next to <button>Store</button>: text count 2
+  const store = await clickLine({ selector: '#button-save' })
+  expect(store).not.toContain('getByText')
+  expect(store).toContain('locator("#button-save")')
 })
 
 test('F14: Settings shows the report totals, exports CSV with screenshots, and Activity Clear empties it', async () => {

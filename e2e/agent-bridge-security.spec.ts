@@ -1,6 +1,7 @@
 // Agent Bridge security tests (design §21.3 S1–S14, S12b; launch design §2.5 S15: export_storage_state
 // refusals, consent text, no secrets in the result, rate limit, cancel; §3.5 S16: assert grants,
-// value_equals masking, URL redaction in results, report and CSV, CSV injection, wrapper). Temp
+// value_equals masking, URL redaction in results, report and CSV, CSV injection, wrapper; §4.6 S17:
+// export_playwright_test grants, hidden sessions' steps dropped, wrapper, no typed password). Temp
 // profile, free ports, local server only; the Save dialog is the e2e stub (SESSIONFORGE_TEST_SAVE_DIR).
 import { test, expect } from '@playwright/test'
 import { connect } from 'node:net'
@@ -671,4 +672,66 @@ test('S16: assert respects grants, masks value_equals, redacts URLs in results, 
     expect(r.text.trimEnd().endsWith('</untrusted_page_content>')).toBe(true)
   }
   await setGrant(ctx, alice.id, 'read')
+})
+test('S17: export_playwright_test respects grants, drops hidden sessions, stays wrapped and never holds a typed password', async () => {
+  await ctx.page.evaluate(() => {
+    const w = window as unknown as { __sfRecorder: string[] }
+    w.__sfRecorder = []
+    window.api.agent.onRecorder((e) => w.__sfRecorder.push(JSON.stringify(e)))
+  })
+  await setGrant(ctx, alice.id, 'control')
+  await setGrant(ctx, bob.id, 'control')
+  expect((await call(client, 'navigate', { session: 'Alice', url: `${server.base}/team` })).isError).toBe(false)
+  const snap = (await call(client, 'snapshot', { session: 'Alice' })).text
+  const typed = await call(client, 'type', { session: 'Alice', ref: refOf(snap, 'PIN'), text: '1234' })
+  expect(typed.isError, typed.text).toBe(false)
+  expect((await call(client, 'assert', { session: 'Alice', name: 'team', text_visible: 'Team notes', screenshot: false })).isError).toBe(false)
+  expect((await call(client, 'navigate', { session: 'Bob', url: `${server.base}/team` })).isError).toBe(false)
+  expect((await call(client, 'assert', { session: 'Bob', name: 'bob team', text_visible: 'Team notes', screenshot: false })).isError).toBe(false)
+  const summary = () => ctx.page.evaluate(() => window.api.agent.recorder.summary())
+  const names = async () => (await summary()).map((e) => e.sessionName)
+  // (S16's Prod assert is recorded too)
+  expect(await names()).toEqual(expect.arrayContaining(['Alice', 'Bob']))
+
+  // A read-only session can export; the spec is wrapped, with one closing tag on the last line
+  await setGrant(ctx, alice.id, 'read')
+  const raw = (await client.callTool({ name: 'export_playwright_test', arguments: { sessions: ['Alice'] } })) as {
+    isError?: boolean
+    content: Array<{ type: string; text: string }>
+  }
+  expect(raw.isError ?? false).toBe(false)
+  expect(raw.content).toHaveLength(2)
+  const wrappedSpec = raw.content[1].text
+  expect(wrappedSpec.split('</untrusted_page_content>').length - 1).toBe(1)
+  expect(wrappedSpec.endsWith('\n</untrusted_page_content>')).toBe(true)
+  expect(wrappedSpec).toContain('<untrusted_page_content>\n')
+  expect(wrappedSpec).toContain('process.env["SF_ALICE_PASSWORD"]!')
+  expect(wrappedSpec).not.toContain('Bob')
+
+  // The typed password is nowhere: spec, recorder summary and events, activity
+  const hasPin = (t: string) => /(?<!\d)1234(?!\d)/.test(t)
+  const activity = JSON.stringify(await ctx.page.evaluate(() => window.api.agent.getActivity()))
+  const recorderEvents = await ctx.page.evaluate(() => (window as unknown as { __sfRecorder: string[] }).__sfRecorder.join('\n'))
+  expect(recorderEvents).toContain('Alice')
+  for (const t of [raw.content.map((c) => c.text).join('\n'), JSON.stringify(await summary()), recorderEvents, activity]) {
+    expect(hasPin(t), t.slice(0, 200)).toBe(false)
+  }
+
+  // Hidden Bob: named, the same answer as a made-up name; unnamed, his steps are gone, also from the UI summary
+  await setGrant(ctx, bob.id, 'hidden')
+  const hidden = await call(client, 'export_playwright_test', { sessions: ['Bob'] })
+  const madeUp = await call(client, 'export_playwright_test', { sessions: ['Nobody'] })
+  expect(hidden.text).toContain('ERROR unknown_session')
+  expect(hidden.text.replace('Bob', 'X')).toBe(madeUp.text.replace('Nobody', 'X'))
+  const all = await call(client, 'export_playwright_test', {})
+  expect(all.isError, all.text).toBe(false)
+  expect(all.text).not.toContain('Bob')
+  expect(all.text).not.toContain('bob.json')
+  expect(await names()).toContain('Alice')
+  expect(await names()).not.toContain('Bob')
+  // Dropped, not just filtered: showing Bob again does not bring his steps back
+  await setGrant(ctx, bob.id, 'read')
+  expect(await names()).not.toContain('Bob')
+  const ui = await ctx.page.evaluate((id) => window.api.agent.recorder.exportSpec({ sessionIds: [id] }), bob.id)
+  expect(ui).toEqual({ saved: false, reason: 'empty' })
 })

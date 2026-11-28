@@ -5,7 +5,8 @@ import type {
   AgentActivityEntry,
   AgentBridgeStatus,
   AgentPresenceEvent,
-  AgentSessionGrant
+  AgentSessionGrant,
+  RecorderSummary
 } from '../../main/agent/types'
 import type { ReportData } from './components/settings/agent-data'
 
@@ -57,6 +58,7 @@ export function useAgentEvents(): void {
           [e, ...(old ?? [])].slice(0, 500)
         )
       ),
+      a.onRecorder((s) => queryClient.setQueryData<RecorderSummary>(['agent-recorder'], s)),
       a.onReport((e) => {
         // A clear or a dropped session can remove any rows: refetch. A new row is prepended.
         const row = e.row

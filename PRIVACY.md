@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated: 25 November 2026**
+**Last updated: 29 November 2026**
 
 ## Summary
 
@@ -33,7 +33,7 @@ Session metadata (names, colors, tabs) is stored in a local SQLite database.
 
 Closing a session (the `×` in the session bar) keeps its cookies and storage on disk, so `Cmd/Ctrl+Shift+T` can reopen it logged in; the URLs of its tabs and of recently closed tabs are kept in the same database. A closed session's data is removed when more than 10 sessions are closed (the oldest goes first) or when you choose **Delete permanently**. Closing tabs never removes it: the URLs of the 25 most recently closed tabs are kept, and older tab URLs are dropped.
 
-Agent Bridge: the on/off setting and the per-session agent access levels are stored in the same local database. The bearer token is stored encrypted with the OS keyring in `agent-bridge/token.bin` inside the data folder (or kept in memory only when no keyring is available). The activity log and the console and network logs that agents read live in memory only and are cleared when the bridge stops. None of this is sent anywhere. The bridge listens only on 127.0.0.1, and its only outbound requests are the `send_request_as` calls described above.
+Agent Bridge: the on/off setting and the per-session agent access levels are stored in the same local database. The bearer token is stored encrypted with the OS keyring in `agent-bridge/token.bin` inside the data folder (or kept in memory only when no keyring is available). The activity log, the console and network logs that agents read, the Test report (`assert` results and their screenshots) and the recorded agent steps used for Playwright specs live in memory only. They are cleared when the bridge stops, and the report and recorded steps also when you click Clear in the activity card; a session's entries go when you set it to Hidden or close it. None of this is sent anywhere. The bridge listens only on 127.0.0.1, and its only outbound requests are the `send_request_as` calls described above.
 
 ## Data Sharing
 
@@ -46,12 +46,13 @@ SessionForge does not share data with third parties. There are no:
 
 ## Exported Files
 
-SessionForge can write a session to a Playwright `storageState` file (internal API only for now; there is no export button yet). Such a `.json` file contains:
+SessionForge writes files only where you choose in a Save dialog. It never writes them on its own, and no agent tool takes a file path. There are three kinds:
 
-- Cookies (including auth tokens)
-- localStorage values
+- **Playwright login** (Export for Playwright…, or an agent's `export_storage_state` call after you confirm): a `storageState` `.json` file with the session's cookies (including auth tokens) and the localStorage of its open tabs. Production sessions are never exported.
+- **Test report** (Export CSV…): the `assert` results as CSV, with a folder of screenshots. URLs and secrets are redacted as in the activity log.
+- **Playwright test** (Export Playwright test…): a `.spec.ts` built from the agent's steps. Typed passwords and secret values are not in it; it reads them from environment variables.
 
-This file is **your responsibility** to protect. Add it to `.gitignore` and do not commit it.
+A login file is plain text: any program with file access, including your coding agent, can read it. It is **your responsibility** to protect. Keep it out of git (Playwright's usual folder is `playwright/.auth/`; add that to `.gitignore`) and do not share it.
 
 ## Updates
 

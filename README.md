@@ -8,14 +8,16 @@
 
 <div align="center">
 
-**Your app's users, ready for your coding agent.** Log in as Admin, Customer and Guest once, watch them side by side, and let Cursor, Codex or Claude Code test every role.
+**Your agent, logged in as every user.**
+
+SessionForge is the logged-in browser for coding agents. Sign in as Admin, Customer and Guest once; Cursor, Codex or Claude Code then tests every role side by side, and you take the same logins into Playwright for CI. Open source, local, no account.
 
 [![CI](https://github.com/Hamzasohail123/sessionforge/actions/workflows/ci.yml/badge.svg)](https://github.com/Hamzasohail123/sessionforge/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Hamzasohail123/sessionforge?include_prereleases)](https://github.com/Hamzasohail123/sessionforge/releases)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
 [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](#prebuilt-downloads)
 
-**[Download v0.1.1](https://github.com/Hamzasohail123/sessionforge/releases/latest)** for macOS, Windows or Linux
+**[Download v0.2.0](https://github.com/Hamzasohail123/sessionforge/releases/latest)** for macOS, Windows or Linux
 
 [Website](https://hamzasohail123.github.io/sessionforge/) · [Chrome extension](https://chromewebstore.google.com/detail/sessionforge-import/ofdnckgaoffbablejmfimchoifdlhjbf) · [MCP setup](#mcp-server--agent-bridge-cursor-codex-and-claude-code) · [Docs for agents](./docs/agents/sessionforge.md) · [Roadmap](./ROADMAP.md) · [Contributing](./CONTRIBUTING.md)
 
@@ -27,7 +29,8 @@ Get notified of new versions: on GitHub click **Watch → Custom → Releases**.
 
 - **Every role, logged in, side by side.** Each session has its own cookies and storage; split view shows up to four at once.
 - **One click from Chrome.** The extension's "Send to SessionForge" copies a real Chrome login into a new session.
-- **MCP Server / Agent Bridge (new).** A local MCP server connects Cursor, Codex and Claude Code to your logged-in SessionForge sessions. Off by default, localhost only, production sessions are read-only. See [MCP Server / Agent Bridge](#mcp-server--agent-bridge-cursor-codex-and-claude-code) and [docs/agents/](./docs/agents/sessionforge.md).
+- **MCP Server / Agent Bridge.** A local MCP server connects Cursor, Codex and Claude Code to your logged-in SessionForge sessions. Off by default, localhost only, production sessions are read-only. See [MCP Server / Agent Bridge](#mcp-server--agent-bridge-cursor-codex-and-claude-code) and [docs/agents/](./docs/agents/sessionforge.md).
+- **Playwright hand-off (new in 0.2.0).** Your agent checks each role with `assert` (PASS/FAIL with a screenshot), turns its run into a Playwright `.spec.ts`, and you export each session's login as a storageState file. `npx playwright test` runs it with no login script. Try it on the sample app in [examples/rbac-demo](./examples/rbac-demo/README.md).
 
 SessionForge is a free, open-source, local-first desktop browser for developers and QA engineers. No account, no cloud, no telemetry.
 
@@ -37,6 +40,8 @@ SessionForge is a free, open-source, local-first desktop browser for developers 
 - **↔️ Split View** – See Admin and Customer side by side. Watch one user's action appear for the other.
 - **📥 Chrome Import** – The SessionForge Import extension sends a logged-in Chrome tab to a new session with one click.
 - **🤖 MCP Server / Agent Bridge** – A local MCP server connects Cursor, Codex, Claude Code and other MCP clients to your sessions. Off by default.
+- **🎭 Playwright hand-off** – Export each session's login as a Playwright storageState file, and turn an agent run into a `.spec.ts` that uses those logins.
+- **✅ Pass/fail checks with evidence** – The `assert` tool returns PASS or FAIL with a screenshot per role; the Test report lists every result and exports to CSV with the screenshots.
 - **⚠️ Environment Safety** – Production sessions get a red banner, and agents can't act in them without your typed confirmation.
 - **🛠️ DevTools Built In** – Full Chromium DevTools for every tab.
 - **🚀 Local First** – No account, no cloud, no telemetry.
@@ -148,9 +153,40 @@ Sessions tagged `production` show a red banner. AI agents get read-only access t
 
 ## MCP Server / Agent Bridge (Cursor, Codex and Claude Code)
 
-The MCP Server / Agent Bridge connects Cursor, Codex (CLI and VS Code extension), Claude Code and other MCP clients to your logged-in SessionForge sessions. An agent can list your sessions, open pages in panes, read a compact page outline with element refs, click and type with real input events, read console and network logs, take screenshots, change the split layout, and send one HTTP request as several roles to compare what each gets. It is an MCP server inside SessionForge at `http://127.0.0.1:34568/mcp` (set `SESSIONFORGE_MCP_PORT` to change the port). Instructions for agents: [docs/agents/sessionforge.md](docs/agents/sessionforge.md).
+The MCP Server / Agent Bridge connects Cursor, Codex (CLI and VS Code extension), Claude Code and other MCP clients to your logged-in SessionForge sessions. An agent can list your sessions, open pages in panes, read a compact page outline with element refs, click and type with real input events, read console and network logs, take screenshots, change the split layout, and send one HTTP request as several roles to compare what each gets. New in 0.2.0: `assert` checks one condition and returns PASS or FAIL with a screenshot, `export_playwright_test` turns the agent's recorded steps into a Playwright spec, and `export_storage_state` saves a session's login as a Playwright storageState file after you confirm and pick the file. It is an MCP server inside SessionForge at `http://127.0.0.1:34568/mcp` (set `SESSIONFORGE_MCP_PORT` to change the port). Instructions for agents: [docs/agents/sessionforge.md](docs/agents/sessionforge.md).
 
-<!-- Demo picture: added with the M5 demo app. -->
+To try it without your own app, run the sample in [examples/rbac-demo](./examples/rbac-demo/README.md): three demo logins and a seeded role bug, the same setup as the launch demo.
+
+### Tools
+
+| Tool | Access | What it does |
+|---|---|---|
+| `list_sessions` | Read | Your sessions (already logged in) with their tabs and your access. Call it first. |
+| `open` | Control | Open a URL in a session and show it in a pane. |
+| `navigate` | Control | Navigate a session tab to a URL. |
+| `back` | Control | Go back in a session tab's history. |
+| `reload` | Control | Reload a session tab. |
+| `snapshot` | Read | A compact page outline with element refs for click, type, select and press. |
+| `click` | Control | Click an element (ref or CSS selector) with a real mouse event. |
+| `type` | Control | Type into a text field; optionally press Enter. |
+| `select` | Control | Choose options of a `<select>` by value or label. |
+| `press` | Control | Press one key, optionally with modifiers. |
+| `wait_for` | Read | Wait for text, a selector, a URL or network idle. |
+| `assert` | Read | Check one condition (text, URL, title or element state) and get PASS or FAIL with a screenshot. Results go to the Test report. |
+| `screenshot` | Read | PNG of a session tab, or of all panes. For visual checks. |
+| `console_logs` | Read | Console messages of a session tab since the bridge was enabled. |
+| `network_log` | Read | Requests of a session tab with status and timing; secret headers redacted. |
+| `send_request_as` | Read for GET, HEAD, OPTIONS; Control for others | Send one HTTP request as several sessions and compare the answers. |
+| `get_layout` | Read | The split layout: mode, active pane, what each pane shows. |
+| `set_layout` | Control | Change the layout mode, which session each pane shows, and the focused pane. |
+| `export_storage_state` | Control | Save a session's login as a Playwright storageState file. You confirm and pick the file; the agent gets only the path and counts. Never for production. |
+| `export_playwright_test` | Read | Turn the recorded steps (open, click, type, assert…) into a Playwright `.spec.ts` and return its text. Writes no file. |
+
+### Playwright hand-off
+
+- **Logins**: Settings → Sessions → **Export for Playwright…** (or right-click a session in the session bar) saves the session's cookies, plus the localStorage of its open tabs, as a Playwright [storageState](https://playwright.dev/docs/auth) file. A confirm box comes first (Cancel is the default), then a Save dialog; Playwright's usual folder is `playwright/.auth/`. Production sessions can't be exported. The file is plain text, so keep it out of git (the confirm box can copy the `.gitignore` line).
+- **Checks**: `assert` results appear in Settings → Agent Bridge → Activity → **Test report**, with totals per session. **Export CSV…** saves the rows plus a folder of screenshots. The report and the recorded steps live in memory only. They are cleared when you turn the MCP server off, quit, or click Clear in the activity card, and a session's rows go when you set it to Hidden or close it.
+- **Specs**: the agent calls `export_playwright_test` and saves the returned code in your tests folder, or you click **Export Playwright test…** in the **Playwright test** card next to the Test report. The spec header lists the login files it expects and the command to run it.
 
 ### Setup
 
@@ -190,7 +226,7 @@ The MCP Server / Agent Bridge connects Cursor, Codex (CLI and VS Code extension)
 5. Check that the tools are listed: Cursor → Settings → MCP; Codex → `codex mcp list`, or `/mcp` in the chat; Claude Code → `claude mcp list` (should say "✔ Connected"), or `/mcp` in a session.
 6. Optional: give your agent the rules in [docs/agents/sessionforge.md](docs/agents/sessionforge.md) (a Cursor rule, and a section for `AGENTS.md` or Claude Code's `CLAUDE.md`).
 ### Approvals in your editor
-Each editor decides on its own whether to ask before it runs an MCP tool. Settings (`Cmd/Ctrl+,`) → Agent Bridge → Editors → **Approvals** offers three presets per editor: **Ask every time**, **Auto-run read-only tools** (recommended: `list_sessions`, `snapshot`, `wait_for`, `screenshot`, `console_logs`, `network_log`, `get_layout`, taken from the tools' `readOnlyHint` annotations) and **Auto-run all SessionForge tools** (for sessions you deliberately set to Control). Each preset shows the exact text to paste, and **Apply** edits the file for you after showing a preview: it makes a `<file>.bak-YYYYMMDD-HHmmss` backup, changes only SessionForge entries, keeps comments, and never writes the token. SessionForge's own limits (Hidden/Read/Control, read-only production sessions, Stop) apply whatever you choose.
+Each editor decides on its own whether to ask before it runs an MCP tool. Settings (`Cmd/Ctrl+,`) → Agent Bridge → Editors → **Approvals** offers three presets per editor: **Ask every time**, **Auto-run read-only tools** (recommended: `list_sessions`, `snapshot`, `wait_for`, `assert`, `screenshot`, `console_logs`, `network_log`, `get_layout`, `export_playwright_test`, taken from the tools' `readOnlyHint` annotations) and **Auto-run all SessionForge tools** (for sessions you deliberately set to Control). Each preset shows the exact text to paste, and **Apply** edits the file for you after showing a preview: it makes a `<file>.bak-YYYYMMDD-HHmmss` backup, changes only SessionForge entries, keeps comments, and never writes the token. SessionForge's own limits (Hidden/Read/Control, read-only production sessions, Stop) apply whatever you choose.
 - **Cursor**: `~/.cursor/permissions.json`, `mcpAllowlist` entries `sessionforge:<tool>` or `sessionforge:*`. Once this key exists, Cursor uses it *instead of* the MCP allowlist in Cursor Settings, so tools you allowed there for other servers (Figma, Notion and so on) ask again until you add them to the file. The allowlist only applies in Run Mode **Allowlist** or **Auto-review** (Cursor Settings → Agents → Approvals & Execution).
 - **Claude Code**: `~/.claude/settings.json`, `permissions.allow` entries `mcp__sessionforge__<tool>` or `mcp__sessionforge__*` (no parentheses: Claude Code skips `mcp__…(…)` rules). Claude Code reloads the file by itself. An `ask` or `deny` rule that matches SessionForge (for example `mcp__*`) wins over `allow`; the panel then shows **Custom**.
 - **Codex** (CLI, IDE extension, app): `default_tools_approval_mode` in your `[mcp_servers.sessionforge]` table of `~/.codex/config.toml`: `"prompt"` asks every time, `"approve"` never asks, and no key is the Codex default (read-only tools run, others ask). Restart Codex afterwards. A top-level `approval_policy = "never"` makes Codex refuse tools that would need approval, and per-tool `[mcp_servers.sessionforge.tools.<tool>]` `approval_mode` entries win over the server default (Apply refuses to edit those; edit them by hand).
@@ -239,7 +275,16 @@ Without Node installed, run the bridge with the SessionForge executable itself: 
 - Production sessions are read-only for agents unless you type the session name to confirm; that lasts until SessionForge restarts.
 - The session's URL guards apply to agent navigation, requests, redirects and popups. Agents can never call SessionForge's own import or MCP server.
 - A "🤖 Agent" badge and a **Stop** button appear in the header of the pane an agent is using; Stop sets the session back to Read and ends the running call. An activity log in the panel lists every call.
-- Cookie, Set-Cookie, Authorization and other secret headers, query parameters and JSON keys are redacted in results and the log; page content is wrapped and labelled as untrusted; calls are rate limited. There is no eval, CDP, file or shell tool.
+- Cookie, Set-Cookie, Authorization and other secret headers, query parameters and JSON keys are redacted in results and the log; page content is wrapped and labelled as untrusted; calls are rate limited.
+- There is no eval, CDP or shell tool, and no tool reads files or takes a file path. The only files SessionForge writes are ones you save in a Save dialog (Playwright logins, test reports, specs). A login file you export is plain text; any program with file access, including your coding agent, can read it.
+- Production sessions can never be exported as Playwright logins, not even after you confirmed control.
+
+### What's new in 0.2.0
+
+- Three tools: `assert` (PASS/FAIL with a screenshot), `export_playwright_test` (the agent's run as a Playwright spec) and `export_storage_state` (a session's login as a storageState file, after you confirm and pick the file).
+- In the app: **Export for Playwright…** in Settings → Sessions and in the session bar's right-click menu; the **Test report** card with CSV export and the **Playwright test** card in Settings → Agent Bridge → Activity.
+- Agent rules for "verify as every role before saying done" and "hand off a test" in [docs/agents/sessionforge.md](./docs/agents/sessionforge.md).
+- Re-apply the read-only preset to auto-run `assert` and `export_playwright_test`.
 
 ### Troubleshooting
 
@@ -322,9 +367,12 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full design.
 - **Google sign-in inside SessionForge is blocked by Google.** Use **Sign in with Chrome** in the banner (two clicks with the extension, see [Signing in with Google](#signing-in-with-google)). Logins kept in localStorage or IndexedDB are not carried by that hand-off; some Google sessions may be bound to the device in Chrome and could sign out after import (unverified).
 - **The macOS build is not notarized.** It is ad-hoc signed only (no Apple Developer account yet), so the first launch needs the steps in [Installation](#prebuilt-downloads). The Windows installer is unsigned (SmartScreen → More info → Run anyway). Running from source avoids both.
 - **Agent Bridge is new.** The MCP server first shipped in v0.1.0. It has no arbitrary JavaScript, file uploads, downloads or cross-origin iframe support, and it is off by default.
+- **Playwright export limits.** localStorage is exported only from the session's open tabs. Production sessions can't be exported. Generated locators may need review on unusual markup. Text checks on content inside web components or iframes may need editing in the spec. `assert` and `wait_for` `url_contains` match the redacted URL in SessionForge but the real URL in the spec, so the two can disagree when the text names a redacted query value. Exported specs run in Playwright's Chromium, not in SessionForge.
 - **Most testing so far has been on Linux.** CI runs the end-to-end suite on Linux and macOS. On Windows it runs only the typecheck and unit specs, so expect rough edges there.
 
 ## Roadmap
+
+Done in 0.2.0: Playwright hand-off (storageState export, `assert` with a Test report, agent run → spec).
 
 Next up, in order (details in [ROADMAP.md](./ROADMAP.md)):
 

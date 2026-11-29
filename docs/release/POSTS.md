@@ -21,6 +21,9 @@ say "next" and link [ROADMAP.md](../../ROADMAP.md) (network rules are M2, device
   Playwright's Chromium, not in SessionForge.
 - **Exported logins are plain text** and expire when their cookies do. Any program with file access,
   including your coding agent, can read them. Keep `playwright/.auth/` out of git.
+- **Another environment needs its own logins.** The spec opens pages with relative paths, so
+  `BASE_URL=https://staging.example.com npx playwright test` runs it in CI or on staging, but cookies only
+  work on the host they came from: export the logins from sessions signed in on that host.
 - **Google sign-in inside SessionForge is blocked by Google.** The pane banner's **Sign in with Chrome**
   hands the login over with the extension in two clicks. Logins kept in localStorage or IndexedDB don't
   carry over that way.
@@ -75,6 +78,7 @@ Then keep it. "Turn that into a regression test":
 • export_playwright_test turns the agent's run into a .spec.ts
 • Export for Playwright… saves each role's login as a storageState file
 • npx playwright test → passed
+• set BASE_URL to run it in CI or on staging
 
 No login script.
 [clip: 0:55–1:15]
@@ -121,7 +125,9 @@ https://github.com/Hamzasohail123/sessionforge
 > New in 0.2.0 is the Playwright hand-off. `assert` returns PASS/FAIL with a screenshot per role.
 > `export_playwright_test` turns the agent's successful steps into a .spec.ts with one storageState per
 > role, and Export for Playwright… saves each session's login as that storageState. The test suite runs a
-> generated spec with real Playwright and expects it to pass.
+> generated spec with real Playwright and expects it to pass. The spec opens pages with relative paths, so
+> `BASE_URL=https://staging.example.com npx playwright test` runs it in CI or on staging, with logins
+> exported from sessions on that host. Don't commit `playwright/.auth/`: those files are live logins.
 >
 > Honest limits: generated locators come from the page and may need review on unusual markup; text checks
 > inside web components or iframes may need editing; localStorage is exported only from open tabs;
@@ -157,10 +163,12 @@ days with different text.
 > ```
 >
 > If you use a coding agent, it can also run the checks as each role (`assert`, PASS/FAIL with a
-> screenshot) and turn the run into a .spec.ts that loads those files.
+> screenshot) and turn the run into a .spec.ts that loads those files. The spec uses relative paths, so
+> `BASE_URL=https://staging.example.com npx playwright test` runs it in CI or on staging (export the
+> logins from that host).
 >
 > Limits: localStorage only from open tabs, production-tagged sessions can't be exported, exported logins
-> expire like any cookie, and the files are plain text (keep them out of git). Generated specs may need
+> expire like any cookie, and the files are plain text (add `playwright/.auth/` to `.gitignore`). Generated specs may need
 > locator review.
 >
 > How do you handle per-role auth in your suites today?
@@ -184,7 +192,8 @@ days with different text.
 > `list_sessions`, sends the same request as each role with `send_request_as` (200 / 200 / 401), fixes the
 > guard, checks again (200 / 403 / 401) and runs `assert` per role with screenshots. "Turn that into a
 > regression test" gets you a .spec.ts from `export_playwright_test`; export each login with Export for
-> Playwright… and `npx playwright test` runs it.
+> Playwright… and `npx playwright test` runs it. Set `BASE_URL` to run the same spec in CI or on staging
+> (with logins exported from that host), and keep `playwright/.auth/` out of git.
 >
 > Safety: off by default, 127.0.0.1 only, bearer token, per-session grants, production read-only and never
 > exported, secrets redacted, page text labelled untrusted, files written only through a Save dialog.
@@ -248,7 +257,8 @@ the same day.
 > - A Chrome extension copies a real login into a new session with one click.
 > - A local MCP server lets Cursor, Codex or Claude Code act as a named session: send the same request as
 >   several users, `assert` the result with a screenshot per role.
-> - New in 0.2.0: export each login as Playwright storageState and the agent's run as a .spec.ts.
+> - New in 0.2.0: export each login as Playwright storageState and the agent's run as a .spec.ts. Set
+>   `BASE_URL` to run it in CI or on staging, and keep `playwright/.auth/` out of git.
 >
 > Free and open source (Apache-2.0), no account, no telemetry. Limits: Google sign-in needs the
 > Sign in with Chrome hand-off, the Mac build isn't notarized, Linux is the best-tested OS.
@@ -265,6 +275,7 @@ the same day.
 5. The prompt, and what the agent does: `send_request_as` 200 / 200 / 401, the fix, 200 / 403 / 401,
    `assert` per role with screenshots, the Test report.
 6. Hand-off: `export_playwright_test`, Export for Playwright… per role into `playwright/.auth/`,
-   `npx playwright test` passes.
+   `npx playwright test` passes. Add `playwright/.auth/` to `.gitignore`; `BASE_URL=… npx playwright test`
+   runs the same spec in CI or on staging with logins exported from that host.
 7. The safety model, and why the agent never sees cookie values in tool results.
 8. Limits (the list above) and what's next (ROADMAP: network rules, Send as… panel, device emulation).

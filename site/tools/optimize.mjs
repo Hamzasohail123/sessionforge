@@ -4,6 +4,7 @@
 // Every output is tagged sRGB like the capture, so colours match the app.
 // Prints each file's pixel size and its natural CSS size (2x pixels / 2) for the HTML width/height.
 // Usage: node site/tools/optimize.mjs (sharp from /tmp/sessionforge-site-tools, see encode-video.mjs)
+//   --handoff: only the Playwright hand-off images (capture.spec.ts "handoff"); the other shots stay as they are
 import { createRequire } from 'node:module'
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -13,6 +14,45 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const sharp = createRequire(join(process.env.SF_SITE_TOOLS ?? '/tmp/sessionforge-site-tools', 'package.json'))('sharp')
 const RAW = join(ROOT, 'test-artifacts', 'screenshots', 'site')
 const OUT = join(ROOT, 'site', 'assets', 'shots')
+const srgb = (s) => s.withIccProfile('srgb')
+const kb = (f) => `${(statSync(join(OUT, f)).size / 1024).toFixed(0)} KB`
+const handoffOnly = process.argv.includes('--handoff')
+
+// Playwright hand-off (capture.spec.ts "handoff", 1440x900 CSS px window at scale 2, RBAC demo app)
+async function handoff() {
+  const dir = join(RAW, 'handoff')
+  const { scale: s, crops } = JSON.parse(readFileSync(join(dir, 'crops.json'), 'utf8'))
+  // Admin and Customer on /admin/billing with their Agent labels, shown wide
+  const split = join(dir, 'handoff-split.png')
+  await srgb(sharp(split).removeAlpha()).webp({ quality: 92, effort: 6, smartSubsample: true }).toFile(join(OUT, 'handoff-split.webp'))
+  await srgb(sharp(split).removeAlpha().resize({ width: 1440, kernel: 'lanczos3' })).webp({ quality: 92, effort: 6 }).toFile(join(OUT, 'handoff-split-1440.webp'))
+  console.log(`handoff-split.webp\t2880x1800\tCSS 1440x900\t${kb('handoff-split.webp')} + ${kb('handoff-split-1440.webp')}`)
+  const write = async (name, buf, width, height, lossless = true) => {
+    const enc = (img) => (lossless ? img.webp({ lossless: true, effort: 6 }) : img.webp({ quality: 90, effort: 6 }))
+    await enc(srgb(sharp(buf))).toFile(join(OUT, `${name}.webp`))
+    await enc(srgb(sharp(buf).resize({ width: Math.round(width / s), kernel: 'lanczos3' }))).toFile(join(OUT, `${name}-1x.webp`))
+    console.log(`${name}.webp\t${width}x${height}\tCSS ${width / s}x${height / s}\t${kb(`${name}.webp`)} + ${kb(`${name}-1x.webp`)}`)
+  }
+  // The session-bar right-click menu: already cut from the X screen at device pixels
+  const menu = await sharp(join(dir, 'session-menu.png')).removeAlpha().toBuffer({ resolveWithObject: true })
+  await write('handoff-menu', menu.data, menu.info.width, menu.info.height)
+  // Test report and Playwright test cards, the Activity tab whole (lossy: it is tall) and Settings → Sessions
+  for (const c of crops) {
+    const name = c.name.replace(/^handoff\//, '').replace(/^(report-card|spec-card)$/, 'handoff-$1')
+    const b = c.box
+    const region = { left: Math.round(b.x * s), top: Math.round(b.y * s), width: Math.round(b.width * s), height: Math.round(b.height * s) }
+    const buf = await sharp(join(RAW, `${c.source}.png`)).extract(region).removeAlpha().toBuffer()
+    await write(name, buf, region.width, region.height, name !== 'handoff-activity-modal')
+  }
+}
+
+if (handoffOnly) {
+  for (const f of readdirSync(OUT)) if (f.startsWith('handoff-')) rmSync(join(OUT, f))
+  await handoff()
+  const total = readdirSync(OUT).reduce((s, f) => s + statSync(join(OUT, f)).size, 0)
+  console.log(`shots total ${(total / 1048576).toFixed(2)} MB`)
+  process.exit(0)
+}
 rmSync(OUT, { recursive: true, force: true })
 mkdirSync(OUT, { recursive: true })
 const { scale, crops: recorded } = JSON.parse(readFileSync(join(RAW, 'crops.json'), 'utf8'))
@@ -33,9 +73,6 @@ const CROPS = [
   // The New Session dialog
   { name: 'new-session-dialog', source: 'new-session', box: { x: 456, y: 246, width: 528, height: 408 } }
 ]
-
-const srgb = (s) => s.withIccProfile('srgb')
-const kb = (f) => `${(statSync(join(OUT, f)).size / 1024).toFixed(0)} KB`
 
 for (const name of FULL) {
   const input = join(RAW, `${name}.png`)
@@ -79,5 +116,6 @@ for (const c of EXT_SHOTS) {
   await srgb(sharp(buf).resize({ width: Math.round(region.width / scale), kernel: 'lanczos3' })).webp({ lossless: true, effort: 6 }).toFile(join(OUT, `${c.name}-1x.webp`))
   console.log(`${c.name}.webp\t${region.width}x${region.height}\tCSS ${region.width / scale}x${region.height / scale}\t${kb(`${c.name}.webp`)} + ${kb(`${c.name}-1x.webp`)}`)
 }
+await handoff()
 const total = readdirSync(OUT).reduce((s, f) => s + statSync(join(OUT, f)).size, 0)
 console.log(`shots total ${(total / 1048576).toFixed(2)} MB`)

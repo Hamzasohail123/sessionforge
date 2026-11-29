@@ -3,11 +3,14 @@
 // profile, never a real site, never the real bridge token on screen.
 // Run: npm run electron:build && npm run rebuild:native && npx playwright test -c site/tools/capture/playwright.config.ts
 import { test, expect, chromium, type BrowserContext, type CDPSession, type Page, type Worker } from '@playwright/test'
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
+import { execFileSync, spawn } from 'node:child_process'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createServer as createNetServer } from 'node:net'
+import { pathToFileURL } from 'node:url'
+import type { Server } from 'node:http'
+import { createServer as createNetServer, type AddressInfo } from 'node:net'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { launchApp, projectRoot, tabEval, teardown, waitFor, wm, type AppCtx } from '../../../e2e/fixtures/app'
@@ -19,7 +22,8 @@ import {
   closeSettings,
   enableBridgeViaUi,
   makeSession,
-  setGrant
+  setGrant,
+  unwrapUntrusted
 } from '../../../e2e/fixtures/mcp'
 import type { LayoutMode, PaneId, Session } from '../../../src/main/types'
 import { startDemoApp, startSignInStub, type DemoApp } from './demo-app'
@@ -125,7 +129,8 @@ function portFree(port: number): Promise<boolean> {
   })
 }
 
-async function settingsShot(ctx: AppCtx, nav: string, sub: string | null, name: string): Promise<Crop[]> {
+/** `cards` (data-testid → crop name) are cut from the same capture, just outside each card's border. */
+async function settingsShot(ctx: AppCtx, nav: string, sub: string | null, name: string, cards: Record<string, string> = {}): Promise<Crop[]> {
   await setContentSize(ctx.app, 1440, 900)
   await ctx.page.click('[data-testid="open-settings"]')
   await ctx.page.waitForSelector('[data-testid="settings-dialog"]')
@@ -155,6 +160,12 @@ async function settingsShot(ctx: AppCtx, nav: string, sub: string | null, name: 
   const text = await ctx.page.evaluate(() => (document.querySelector('[data-testid="settings-dialog"]') as HTMLElement).innerText)
   expect(text.includes(homedir()), `${name} shows the home directory`).toBe(false)
   await shot(ctx, name)
+  const cardCrops: Crop[] = []
+  for (const [testId, crop] of Object.entries(cards)) {
+    const c = await boxOf(ctx, testId)
+    const m = 1
+    cardCrops.push({ name: crop, source: name, box: { x: c.x - m, y: c.y - m, width: c.width + 2 * m, height: c.height + 2 * m } })
+  }
   const dialog = await boxOf(ctx, 'settings-dialog')
   // The capture profile has no OS keyring on purpose (the real one is never touched), so the Token tab warns
   // about it. Users with a keyring don't see that, so the Token images end above the warning, at the card edge.
@@ -173,7 +184,10 @@ async function settingsShot(ctx: AppCtx, nav: string, sub: string | null, name: 
   // The modal only, just inside its 1 px border: no dimmed app around it, so the site's frame is its edge.
   // Unrounded CSS px; optimize.mjs rounds at device scale (the dialog can sit on a half CSS pixel).
   const b = 1
-  return [{ name: `${name}-modal`, source: name, box: { x: dialog.x + b, y: dialog.y + b, width: dialog.width - 2 * b, height: dialog.height - (cut === null ? 2 * b : b) } }]
+  return [
+    { name: `${name}-modal`, source: name, box: { x: dialog.x + b, y: dialog.y + b, width: dialog.width - 2 * b, height: dialog.height - (cut === null ? 2 * b : b) } },
+    ...cardCrops
+  ]
 }
 
 const refOf = (snap: string, label: string): string => {
@@ -307,6 +321,183 @@ test('screenshots', async () => {
   }
 })
 
+/** examples/rbac-demo, loaded as native ESM (a static import of the .mjs would be transpiled to CommonJS). */
+async function rbacDemo() {
+  const url = pathToFileURL(join(projectRoot, 'examples', 'rbac-demo', 'server.mjs')).href
+  const mod = (await new Function('u', 'return import(u)')(url)) as { createDemoServer: (o: { fixed: boolean }) => Server }
+  let server: Server | undefined
+  let port = 0
+  return {
+    base: () => `http://127.0.0.1:${port}`,
+    /** The first start picks a free port; a restart (the "fix") reuses it, so the recorded spec URL still works. */
+    start: (fixed: boolean) =>
+      new Promise<void>((resolve, reject) => {
+        server = mod.createDemoServer({ fixed })
+        server.once('error', reject)
+        server.listen(port, '127.0.0.1', () => {
+          port = (server!.address() as AddressInfo).port
+          resolve()
+        })
+      }),
+    stop: () =>
+      new Promise<void>((resolve) => {
+        if (!server) return resolve()
+        server.closeAllConnections()
+        server.close(() => resolve())
+      })
+  }
+}
+
+/** A session logged in to the RBAC demo as `role` (the demo's /login?as= sets its role cookie). */
+async function rbacSession(ctx: AppCtx, base: string, name: string, role: string, color: string, env: 'local' | 'production' = 'local'): Promise<Session> {
+  const session = (await ctx.page.evaluate((i) => window.api.session.create(i), { name, color, env })) as Session
+  const tabId = await wm(
+    ctx.app,
+    async (sf, a) => (await sf.windowManager.createTab(a.id, a.url, { assign: 'none' })).id,
+    { id: session.id, url: `${base}/login?as=${role}` }
+  )
+  await waitFor(
+    () => wm(ctx.app, (sf, id) => { const s = sf.windowManager.getTabState(id); return !!s && !s.isLoading && !s.url.includes('/login') }, tabId),
+    20_000,
+    `${name} logged in`
+  )
+  return session
+}
+
+/**
+ * Real X input on SF_CAPTURE_DISPLAY through XTest (python3 ctypes, libX11 + libXtst). The session menu is a
+ * native menu: only a real right-click opens it where the pointer is, and only an X screenshot shows it.
+ */
+const XINPUT = `
+import ctypes, sys, time
+x = ctypes.CDLL('libX11.so.6'); t = ctypes.CDLL('libXtst.so.6')
+x.XOpenDisplay.restype = ctypes.c_void_p
+x.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+d = ctypes.c_void_p(x.XOpenDisplay(sys.argv[1].encode()))
+if sys.argv[2] == 'rightclick':
+    t.XTestFakeMotionEvent(d, -1, int(sys.argv[3]), int(sys.argv[4]), 0); x.XFlush(d); time.sleep(0.3)
+    t.XTestFakeButtonEvent(d, 3, 1, 0); x.XFlush(d); time.sleep(0.6)
+    t.XTestFakeButtonEvent(d, 3, 0, 0)
+elif sys.argv[2] == 'escape':
+    k = x.XKeysymToKeycode(d, 0xff1b)
+    t.XTestFakeKeyEvent(d, k, 1, 0); t.XTestFakeKeyEvent(d, k, 0, 0)
+x.XFlush(d); x.XCloseDisplay(d)
+`
+const xInput = (...args: Array<string | number>) => execFileSync('python3', ['-c', XINPUT, process.env.SF_CAPTURE_DISPLAY!, ...args.map(String)])
+
+/** A region of the X root window (xwd, ZPixmap 24/32 bpp) as tightly packed BGRA. */
+function xRootRegion(region: { x: number; y: number; width: number; height: number }): Buffer {
+  const xwd = execFileSync('xwd', ['-root', '-silent', '-display', process.env.SF_CAPTURE_DISPLAY!], { maxBuffer: 256 << 20 })
+  const h = (i: number) => xwd.readUInt32BE(i * 4)
+  const [headerSize, , format, , width, height, , byteOrder, , , , bpp, bytesPerLine, , redMask, greenMask, blueMask, , , ncolors] = Array.from({ length: 20 }, (_, i) => h(i))
+  if (format !== 2 || (bpp !== 32 && bpp !== 24)) throw new Error(`xwd: unsupported format ${format} / ${bpp} bpp`)
+  const data = headerSize + ncolors * 12
+  const shift = (m: number) => Math.log2(m & -m)
+  const out = Buffer.alloc(region.width * region.height * 4)
+  for (let y = 0; y < region.height; y++) {
+    for (let x = 0; x < region.width; x++) {
+      const sx = region.x + x
+      const sy = region.y + y
+      if (sx < 0 || sy < 0 || sx >= width || sy >= height) continue
+      const i = data + sy * bytesPerLine + sx * (bpp / 8)
+      const v = bpp === 32 ? (byteOrder === 0 ? xwd.readUInt32LE(i) : xwd.readUInt32BE(i)) : byteOrder === 0 ? xwd.readUIntLE(i, 3) : xwd.readUIntBE(i, 3)
+      const o = (y * region.width + x) * 4
+      out[o] = (v & blueMask) >>> shift(blueMask)
+      out[o + 1] = (v & greenMask) >>> shift(greenMask)
+      out[o + 2] = (v & redMask) >>> shift(redMask)
+      out[o + 3] = 255
+    }
+  }
+  return out
+}
+
+const HANDOFF = join(SHOTS, 'handoff')
+
+test('handoff', async () => {
+  test.skip(!process.env.SF_CAPTURE_DISPLAY, 'needs SF_CAPTURE_DISPLAY (the session menu is a native menu)')
+  await rm(HANDOFF, { recursive: true, force: true })
+  await mkdir(HANDOFF, { recursive: true })
+  const rbac = await rbacDemo()
+  await rbac.start(false)
+  const saveDir = await mkdtemp(join(tmpdir(), 'sessionforge-capture-save-'))
+  const display = onCaptureDisplay(['--force-device-scale-factor=2'])
+  const ctx = await launchApp({ ...display, env: { ...display.env, SESSIONFORGE_TEST_SAVE_DIR: saveDir } })
+  let client: Client | undefined
+  const crops: Crop[] = []
+  try {
+    await setContentSize(ctx.app, 1440, 900)
+    const base = rbac.base()
+    const admin = await rbacSession(ctx, base, 'Admin', 'admin', COLOR.blue)
+    const customer = await rbacSession(ctx, base, 'Customer', 'customer', COLOR.green)
+    const prod = await rbacSession(ctx, base, 'Prod Admin', 'admin', COLOR.red, 'production')
+    await ctx.page.reload()
+    await ctx.page.waitForSelector(`[data-testid="session-${prod.id}"]`)
+    await enableBridgeViaUi(ctx)
+    await setGrant(ctx, admin.id, 'control')
+    await setGrant(ctx, customer.id, 'control')
+    await setMode(ctx, 'columns')
+    await show(ctx, 'pane-1', admin.id)
+    await show(ctx, 'pane-2', customer.id)
+    await focus(ctx, 'pane-1')
+    await settle(ctx)
+    client = await demoClient(ctx)
+
+    // The agent run: both roles on billing, the API as both, then assert per role
+    expect((await call(client, 'list_sessions')).isError).toBe(false)
+    for (const session of ['Admin', 'Customer']) {
+      const r = await call(client, 'open', { session, url: `${base}/admin/billing` })
+      expect(r.isError, r.text).toBe(false)
+    }
+    const sent = await call(client, 'send_request_as', { sessions: ['Admin', 'Customer'], url: `${base}/api/admin/billing` })
+    expect(sent.isError, sent.text).toBe(false)
+    const pass = await call(client, 'assert', { session: 'Admin', name: 'Admin sees invoices', text_visible: 'INV-1001' })
+    expect(pass.json).toMatchObject({ result: 'pass' })
+    const failed = await call(client, 'assert', { session: 'Customer', name: 'Customer is forbidden', text_visible: 'Forbidden', timeout_ms: 2000 })
+    expect(failed.json).toMatchObject({ result: 'fail' })
+    await expect(ctx.page.locator('[data-testid="agent-indicator-pane-1"]')).toHaveText('🤖 Agent')
+    await expect(ctx.page.locator('[data-testid="agent-indicator-pane-2"]')).toHaveText('🤖 Agent')
+    await settle(ctx, 400)
+    // 1. Admin and Customer on /admin/billing: the Customer pane wrongly lists the invoices
+    await shot(ctx, 'handoff/handoff-split', 2880)
+
+    // 2. The session-bar right-click menu (native, so a real right-click and an X screenshot of the window)
+    const win = await wm(ctx.app, (sf) => sf.window.getContentBounds())
+    const btn = await boxOf(ctx, `session-${customer.id}`)
+    const px = (v: number) => Math.round(v * 2)
+    xInput('rightclick', px(win.x + btn.x + btn.width / 2), px(win.y + btn.y + btn.height / 2))
+    await sleep(800)
+    // The bar from the window's left edge (Admin, Customer, Prod Admin) down to just below the menu
+    const menuBox = { x: px(win.x), y: px(win.y), width: px(560), height: px(btn.y + btn.height / 2 + 50) }
+    const bgra = xRootRegion(menuBox)
+    xInput('escape')
+    const png = await wm(
+      ctx.app,
+      (_sf, a, { nativeImage }) => nativeImage.createFromBitmap(Buffer.from(a.data, 'base64'), { width: a.width, height: a.height }).toPNG().toString('base64'),
+      { data: bgra.toString('base64'), width: menuBox.width, height: menuBox.height }
+    )
+    await writeFile(join(HANDOFF, 'session-menu.png'), Buffer.from(png, 'base64'))
+    // The menu was open (an Escape closes it): nothing was exported from it
+    await sleep(400)
+    expect(await readdir(saveDir)).toEqual([])
+
+    // 3. Logins and the spec, from the agent (the Save dialog is the e2e stub)
+    for (const session of ['Admin', 'Customer']) expect((await call(client, 'export_storage_state', { session })).isError).toBe(false)
+    const spec = await call(client, 'export_playwright_test', { sessions: ['Admin', 'Customer'], test_name: 'Billing is admin-only' })
+    expect(spec.isError, spec.text).toBe(false)
+    await writeFile(join(HANDOFF, 'billing.spec.ts'), unwrapUntrusted(spec.text))
+
+    // 4. Settings → MCP Server → Activity: Test report, Playwright test and the activity log; then Sessions
+    crops.push(...(await settingsShot(ctx, 'agent', 'activity', 'handoff/handoff-activity', { 'report-card': 'handoff/report-card', 'spec-card': 'handoff/spec-card' })))
+    crops.push(...(await settingsShot(ctx, 'sessions', null, 'handoff/handoff-sessions')))
+    await writeFile(join(HANDOFF, 'crops.json'), JSON.stringify({ scale: 2, menu: menuBox, crops }, null, 2))
+  } finally {
+    await client?.close().catch(() => undefined)
+    await teardown(ctx)
+    await rbac.stop()
+    await rm(saveDir, { recursive: true, force: true })
+  }
+})
+
 /** Captures frames on a background loop with real timestamps (Playwright video would miss the pane views). */
 function recorder(ctx: AppCtx) {
   const frames: Array<{
@@ -354,24 +545,61 @@ function recorder(ctx: AppCtx) {
   }
 }
 
+/** `npx playwright test` in a throwaway project, without this run's test env (the user's terminal has none of it). */
+function runPlaywright(dir: string): Promise<{ code: number | null; out: string }> {
+  const env: NodeJS.ProcessEnv = { ...process.env }
+  for (const k of Object.keys(env)) if (/^(SESSIONFORGE_|PW_|PLAYWRIGHT_|TEST_|SF_)/.test(k) && k !== 'PLAYWRIGHT_BROWSERS_PATH') delete env[k]
+  delete env.FORCE_COLOR
+  env.NO_COLOR = '1'
+  return new Promise((resolve) => {
+    const p = spawn('npx', ['playwright', 'test', '--reporter=list'], { cwd: dir, env })
+    let out = ''
+    p.stdout.on('data', (d: Buffer) => (out += d.toString()))
+    p.stderr.on('data', (d: Buffer) => (out += d.toString()))
+    p.on('close', (code) => resolve({ code, out }))
+  })
+}
+
+/**
+ * The terminal card for the video: the command and its real output. Only two edits: Playwright's "Call log"
+ * block is left out (it repeats the received text), and the project's absolute path becomes "." (no home path).
+ */
+function terminalCard(dir: string, out: string): string {
+  const lines = ['$ npx playwright test']
+  let inCallLog = false
+  for (const raw of out.replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g'), '').split('\n')) {
+    const line = raw.split(dir).join('.').trimEnd()
+    if (/^\s*Call log:/.test(line)) inCallLog = true
+    else if (inCallLog && /^\s*>?\s*\d+ \|/.test(line)) inCallLog = false
+    if (!inCallLog && line.trim() !== '') lines.push(line)
+  }
+  return lines.join('\n')
+}
+
 test('video', async () => {
   await rm(FRAMES, { recursive: true, force: true })
   await mkdir(FRAMES, { recursive: true })
-  await fetch(`${demo.base}/reset`, { method: 'POST' })
+  const rbac = await rbacDemo()
+  await rbac.start(false)
+  const saveDir = await mkdtemp(join(tmpdir(), 'sessionforge-capture-save-'))
+  // Inside the repo so the generated spec resolves @playwright/test from node_modules
+  const proj = join(projectRoot, 'test-results', 'sf-capture-playwright')
+  const display = onCaptureDisplay([])
+  const ctx = await launchApp({ ...display, env: { ...display.env, SESSIONFORGE_TEST_SAVE_DIR: saveDir } })
   let client: Client | undefined
-  const ctx = await launchApp(onCaptureDisplay([]))
   try {
     await setContentSize(ctx.app, 1280, 800)
-    const admin = await makeSession(ctx, demo.base, 'Admin', 'Morgan%20Lee', 'admin', 'local', COLOR.blue)
-    // Sessions made through window.api show in the bar after a renderer reload, so make them all before recording
-    const { guest, prod } = await prodSessions(ctx)
+    const base = rbac.base()
+    const admin = await rbacSession(ctx, base, 'Admin', 'admin', COLOR.blue)
+    const customer = await rbacSession(ctx, base, 'Customer', 'customer', COLOR.green)
     await ctx.page.reload()
-    await ctx.page.waitForSelector(`[data-testid="session-${prod.session.id}"]`)
-    // Bridge on and Admin at Control before recording starts
+    await ctx.page.waitForSelector(`[data-testid="session-${customer.id}"]`)
     await enableBridgeViaUi(ctx)
-    await setGrant(ctx, admin.session.id, 'control')
-    await setMode(ctx, 'single')
-    await show(ctx, 'pane-1', admin.session.id)
+    await setGrant(ctx, admin.id, 'control')
+    await setGrant(ctx, customer.id, 'control')
+    await setMode(ctx, 'columns')
+    await show(ctx, 'pane-1', admin.id)
+    await show(ctx, 'pane-2', customer.id)
     await focus(ctx, 'pane-1')
     await settle(ctx, 800)
     client = await demoClient(ctx)
@@ -379,85 +607,115 @@ test('video', async () => {
 
     const rec = recorder(ctx)
     const marks: Record<string, number> = {}
+    // Captions (shown from t until the next one) and terminal cards (replace the frames from..to)
+    const captions: Array<{ t: number; text: string }> = []
+    const cards: Array<{ from: number; to: number; file: string; hold: number; caption: string }> = []
+    const caption = (text: string) => captions.push({ t: rec.mark(), text })
     marks.start = rec.mark()
-    await sleep(2500)
+    caption('Admin and Customer, each logged in to the same app')
+    await sleep(3000)
 
-    // New Session "Customer" (the focused pane already shows Admin, so no default page opens)
-    await ctx.page.click('[data-testid="new-session"]')
-    await ctx.page.waitForSelector('#name')
-    await ctx.page.click('#name')
-    await ctx.page.keyboard.type('Customer', { delay: 70 })
-    await ctx.page.click('form button[aria-label="Green"]')
-    await sleep(400)
-    await ctx.page.click('form button[type="submit"]')
-    await expect(ctx.page.locator('#name')).toHaveCount(0)
-    const sessions = await ctx.page.evaluate(() => window.api.session.getAll())
-    const customer = (sessions as Session[]).find((s) => s.name === 'Customer')
-    if (!customer) throw new Error('Customer session not created')
-    const tabId = await wm(
-      ctx.app,
-      async (sf, a) => (await sf.windowManager.createTab(a.id, a.url, { assign: 'none' })).id,
-      { id: customer.id, url: `${demo.base}/login-as?user=Jamie%20Rivera&role=customer` }
-    )
-    await waitFor(
-      () => wm(ctx.app, (sf, id) => { const s = sf.windowManager.getTabState(id); return !!s && !s.isLoading && s.url.endsWith('/app') }, tabId),
-      20_000,
-      'Customer logged in'
-    )
-    await setMode(ctx, 'columns')
-    await show(ctx, 'pane-2', customer.id)
-    await focus(ctx, 'pane-1')
-    await setGrant(ctx, customer.id, 'read')
-    await sleep(1500)
-    await assertLocalOnly(ctx)
-
-    // The agent: list, open, snapshot, search, refund. The Customer pane picks up the change.
-    marks.agent = rec.mark()
+    caption('An agent opens /admin/billing as both roles')
     await call(client, 'list_sessions')
     await sleep(500)
-    const opened = await call(client, 'open', { session: 'Admin', url: `${demo.base}/app` })
-    expect(opened.isError, opened.text).toBe(false)
-    await sleep(700)
-    let snap = await call(client, 'snapshot', { session: 'Admin' })
-    await sleep(600)
-    await call(client, 'type', { session: 'Admin', ref: refOf(snap.text, 'Search orders'), text: '1042' })
-    await sleep(1200)
-    snap = await call(client, 'snapshot', { session: 'Admin' })
-    const refund = /button "Refund" \[ref=(e\d+)\]/.exec(snap.text)
-    if (!refund) throw new Error(`No Refund button in:\n${snap.text}`)
-    marks.refund = rec.mark()
-    const clicked = await call(client, 'click', { session: 'Admin', ref: refund[1] })
-    expect(clicked.isError, clicked.text).toBe(false)
-    await waitFor(
-      () => tabEval<string>(ctx.app, tabId, `document.getElementById('status-1042')?.textContent ?? ''`).then((s) => s === 'Refunded'),
-      10_000,
-      'Customer pane shows Refunded'
-    )
+    for (const session of ['Admin', 'Customer']) {
+      const r = await call(client, 'open', { session, url: `${base}/admin/billing` })
+      expect(r.isError, r.text).toBe(false)
+      await sleep(900)
+    }
     await sleep(1800)
-    const sent = await call(client, 'send_request_as', {
-      sessions: ['Admin', 'Customer'],
-      include_no_session: true,
-      url: `${demo.base}/api/admin/orders`
-    })
-    expect(sent.isError, sent.text).toBe(false)
-    await sleep(2200)
 
-    // Four roles in a grid, one of them production
-    marks.grid = rec.mark()
-    await setMode(ctx, 'grid')
-    await show(ctx, 'pane-3', guest.session.id)
-    await show(ctx, 'pane-4', prod.session.id)
-    await focus(ctx, 'pane-1')
-    await assertLocalOnly(ctx)
-    await sleep(3500)
+    const sent = await call(client, 'send_request_as', { sessions: ['Admin', 'Customer'], url: `${base}/api/admin/billing` })
+    expect(sent.isError, sent.text).toBe(false)
+    // The caption quotes the real status of each column
+    const status = (name: string) => new RegExp(`${name}\\D*(\\d{3})`).exec(sent.text)?.[1]
+    expect([status('Admin'), status('Customer')], sent.text).toEqual(['200', '200'])
+    caption(`send_request_as /api/admin/billing: Admin ${status('Admin')}, Customer ${status('Customer')}`)
+    await sleep(3200)
+
+    const pass = await call(client, 'assert', { session: 'Admin', name: 'Admin sees invoices', text_visible: 'INV-1001' })
+    expect(pass.json).toMatchObject({ result: 'pass' })
+    const failed = await call(client, 'assert', { session: 'Customer', name: 'Customer is forbidden', text_visible: 'Forbidden', timeout_ms: 2000 })
+    expect(failed.json).toMatchObject({ result: 'fail' })
+    marks.assert = rec.mark()
+    caption('assert: Admin PASS. Customer FAIL, it should see "Forbidden"')
+    await sleep(3200)
+
+    caption('Settings → MCP Server → Activity: the Test report')
+    await ctx.page.click('[data-testid="open-settings"]')
+    await ctx.page.waitForSelector('[data-testid="settings-dialog"]')
+    await ctx.page.click('[data-testid="settings-nav-agent"]')
+    await ctx.page.click('[data-testid="settings-subtab-activity"]')
+    await ctx.page.waitForSelector('[data-testid="report-row"]')
+    marks.report = rec.mark()
+    await sleep(3200)
+
+    caption('Export the run as a Playwright test, and both logins')
+    await ctx.page.click('[data-testid="export-spec"]')
+    await ctx.page.getByText('Saved the Playwright test').first().waitFor()
+    await sleep(2200)
+    await ctx.page.click('[data-testid="settings-nav-sessions"]')
+    await sleep(900)
+    for (const s of [admin, customer]) {
+      await ctx.page.click(`[data-testid="session-export-${s.id}"]`)
+      await sleep(1300)
+    }
+    await sleep(800)
+    await closeSettings(ctx)
+    await sleep(600)
+
+    // The exported files, laid out as the spec header says: tests/ and playwright/.auth/
+    const saved = (await readdir(saveDir)).sort()
+    const specFile = saved.find((f) => f.endsWith('.spec.ts'))
+    expect(specFile, saved.join(', ')).toBeTruthy()
+    expect(saved).toEqual(expect.arrayContaining(['admin.json', 'customer.json']))
+    await rm(proj, { recursive: true, force: true })
+    await mkdir(join(proj, 'tests'), { recursive: true })
+    await mkdir(join(proj, 'playwright', '.auth'), { recursive: true })
+    await copyFile(join(saveDir, specFile!), join(proj, 'tests', specFile!))
+    for (const f of ['admin.json', 'customer.json']) await copyFile(join(saveDir, f), join(proj, 'playwright', '.auth', f))
+    await writeFile(join(proj, 'playwright.config.ts'), "import { defineConfig } from '@playwright/test'\nexport default defineConfig({ testDir: './tests', outputDir: './pw-output', use: { browserName: 'chromium' }, workers: 1 })\n")
+    await copyFile(join(saveDir, specFile!), join(FRAMES, 'exported.spec.ts'))
+
+    const run1From = rec.mark()
+    const run1 = await runPlaywright(proj)
+    expect(run1.code, run1.out).not.toBe(0)
+    expect(run1.out).toMatch(/1 failed/)
+    await writeFile(join(FRAMES, 'run-1.txt'), terminalCard(proj, run1.out))
+    await writeFile(join(FRAMES, 'run-1.log'), run1.out)
+    cards.push({ from: run1From, to: rec.mark(), file: 'run-1.txt', hold: 7000, caption: 'npx playwright test fails: the Customer still sees billing' })
+
+    // The fix: the demo app restarts with FIXED=1 on the same port
+    caption('Fix the bug (FIXED=1). The Customer now gets "Forbidden"')
+    await rbac.stop()
+    await rbac.start(true)
+    const reloaded = await call(client, 'reload', { session: 'Customer' })
+    expect(reloaded.isError, reloaded.text).toBe(false)
+    await waitFor(
+      () => wm(ctx.app, (sf) => sf.windowManager.listTabs().some((t) => t.title.startsWith('Forbidden'))),
+      10_000,
+      'Customer pane shows Forbidden'
+    )
+    marks.fixed = rec.mark()
+    await sleep(3200)
+
+    const run2From = rec.mark()
+    const run2 = await runPlaywright(proj)
+    expect(run2.code, run2.out).toBe(0)
+    expect(run2.out).toMatch(/1 passed/)
+    await writeFile(join(FRAMES, 'run-2.txt'), terminalCard(proj, run2.out))
+    await writeFile(join(FRAMES, 'run-2.log'), run2.out)
+    cards.push({ from: run2From, to: rec.mark(), file: 'run-2.txt', hold: 6000, caption: 'Same spec, same logins: 1 passed' })
     marks.end = rec.mark()
     const frames = await rec.stop()
     await assertLocalOnly(ctx)
-    await writeFile(join(FRAMES, 'frames.json'), JSON.stringify({ marks, frames }, null, 2))
+    await writeFile(join(FRAMES, 'frames.json'), JSON.stringify({ marks, captions, cards, frames }, null, 2))
     expect(frames.length).toBeGreaterThan(60)
   } finally {
     await client?.close().catch(() => undefined)
     await teardown(ctx)
+    await rbac.stop()
+    await rm(saveDir, { recursive: true, force: true })
   }
 })
 

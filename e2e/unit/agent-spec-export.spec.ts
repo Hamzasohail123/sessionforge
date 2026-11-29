@@ -3,6 +3,7 @@ import { test, expect } from '@playwright/test'
 import ts from 'typescript'
 import {
   buildSpec,
+  chooseBaseOrigin,
   chooseLocator,
   envName,
   escapeRegExp,
@@ -48,10 +49,15 @@ test('one session: test.use, page fixture, golden body', () => {
     step({ kind: 'back', url: 'http://app.test/app' }),
     step({ kind: 'reload' })
   ])
-  expect(r.code).toContain("import { test, expect } from '@playwright/test'\n\ntest.use({ storageState: \"playwright/.auth/alice.json\" })\n\n")
+  expect(r.code).toContain(
+    "import { test, expect } from '@playwright/test'\n\n" +
+      'const RECORDED_BASE_URL = "http://app.test"\n' +
+      'test.use({ baseURL: async ({ baseURL }, use) => use(process.env["BASE_URL"] || baseURL || RECORDED_BASE_URL) })\n' +
+      'test.use({ storageState: "playwright/.auth/alice.json" })\n\n'
+  )
   expect(r.code).toContain('test("SessionForge agent run", async ({ page }) => {')
   expect(bodyOf(r.code)).toEqual([
-    'await page.goto("http://app.test/team")',
+    'await page.goto("/team")',
     'await page.getByTestId("note").fill("hello")',
     'await page.getByRole("button", { name: "Save", exact: true }).click()',
     'await expect(page.locator("body")).toContainText("Saved: hello", { useInnerText: true })',
@@ -74,15 +80,16 @@ test('two sessions: two contexts, steps interleaved in seq order, contexts close
     step({ kind: 'click', loc: loc({ text: { text: 'Publish', count: 1 } }) }),
     step({ ...onB, kind: 'assert', check: { kind: 'text_hidden', value: 'Admin panel', result: 'pass' } })
   ])
-  expect(r.code).not.toContain('test.use(')
-  expect(r.code).toContain('test("SessionForge agent run", async ({ browser }) => {')
+  expect(r.code).not.toContain('test.use({ storageState')
+  expect(r.code).toContain('test.use({ baseURL: async ({ baseURL }, use) => use(process.env["BASE_URL"] || baseURL || RECORDED_BASE_URL) })\n\ntest(')
+  expect(r.code).toContain('test("SessionForge agent run", async ({ browser, baseURL }) => {')
   expect(bodyOf(r.code)).toEqual([
-    'const alice = await browser.newContext({ storageState: "playwright/.auth/alice.json" })',
+    'const alice = await browser.newContext({ baseURL, storageState: "playwright/.auth/alice.json" })',
     'const alicePage = await alice.newPage()',
-    'await alicePage.goto("http://app.test/team")',
-    'const bob = await browser.newContext({ storageState: "playwright/.auth/bob.json" })',
+    'await alicePage.goto("/team")',
+    'const bob = await browser.newContext({ baseURL, storageState: "playwright/.auth/bob.json" })',
     'const bobPage = await bob.newPage()',
-    'await bobPage.goto("http://app.test/team")',
+    'await bobPage.goto("/team")',
     'await alicePage.getByText("Publish", { exact: true }).click()',
     'await expect(bobPage.locator("body")).not.toContainText("Admin panel", { useInnerText: true })',
     'await alice.close()',
@@ -96,9 +103,9 @@ test('one session, two tabs: page and context fixtures, page2 from context.newPa
   const r = build([open(), step({ kind: 'open', tabId: 'ta2', pageUrl: '', url: 'http://app.test/app' }), step({ kind: 'reload' })])
   expect(r.code).toContain('async ({ page, context }) => {')
   expect(bodyOf(r.code)).toEqual([
-    'await page.goto("http://app.test/team")',
+    'await page.goto("/team")',
     'const page2 = await context.newPage()',
-    'await page2.goto("http://app.test/app")',
+    'await page2.goto("/app")',
     'await page.reload()'
   ])
 })
@@ -107,18 +114,20 @@ test('first step rules: already-open tab, secret page URL, back, non-web page, s
   const click = step({ kind: 'click', pageUrl: 'http://app.test/app', loc: loc({ testId: { attr: 'data-testid', value: 'x', count: 1 } }) })
   expect(bodyOf(build([click]).code)).toEqual([
     '// SessionForge: the agent started in an already-open tab',
-    'await page.goto("http://app.test/app")',
+    'await page.goto("/app")',
     'await page.getByTestId("x").click()'
   ])
   const secret = build([{ ...click, pageUrl: 'http://app.test/app?token=%5Bredacted%5D', pageUrlHadSecret: true }])
   expect(bodyOf(secret.code)[1]).toBe('await page.goto(process.env["SF_URL_1"]!)')
   expect(secret.envVars).toEqual(['SF_URL_1'])
-  expect(secret.code).toContain('//   SF_URL_1: URL with a secret, redacted: http://app.test/app?token=%5Bredacted%5D')
+  expect(secret.code).toContain(
+    '//   SF_URL_1: URL with a secret, redacted: http://app.test/app?token=%5Bredacted%5D; a path such as /app?… works too and follows baseURL'
+  )
 
   const back = build([step({ kind: 'back', pageUrl: 'http://app.test/b', url: 'http://app.test/a' }), step({ kind: 'reload' })])
   expect(bodyOf(back.code)).toEqual([
     '// SessionForge: the agent started in an already-open tab',
-    'await page.goto("http://app.test/a")',
+    'await page.goto("/a")',
     'await page.reload()'
   ])
   expect(back.code).not.toContain('goBack')
@@ -134,10 +143,10 @@ test('first step rules: already-open tab, secret page URL, back, non-web page, s
     step({ kind: 'type', tabId: 'ta2', pageUrl: 'http://app.test/other', text: 'x', clear: true, loc: loc({ label: { text: 'Name', count: 1 } }) })
   ])
   expect(bodyOf(tab2.code)).toEqual([
-    'await page.goto("http://app.test/team")',
+    'await page.goto("/team")',
     'const page2 = await context.newPage()',
     '// SessionForge: the agent started in an already-open tab',
-    'await page2.goto("http://app.test/other")',
+    'await page2.goto("/other")',
     'await page2.getByLabel("Name", { exact: true }).fill("x")'
   ])
 
@@ -145,7 +154,7 @@ test('first step rules: already-open tab, secret page URL, back, non-web page, s
   const all = [open(), step({ kind: 'reload', pageUrl: 'http://app.test/team' })]
   expect(bodyOf(build(all.slice(-1)).code)).toEqual([
     '// SessionForge: the agent started in an already-open tab',
-    'await page.goto("http://app.test/team")',
+    'await page.goto("/team")',
     'await page.reload()'
   ])
 })
@@ -310,6 +319,81 @@ test('the raw password never appears; the header lists the env var', () => {
   const r = build([open(), step({ kind: 'type', secret: 'password', clear: true, loc: loc({ label: { text: 'PIN', count: 1 } }) })])
   expect(r.code).not.toContain('1234')
   expect(r.code).toContain('//   SF_ALICE_PASSWORD: password typed in session Alice')
+})
+
+test('base origin: most-used origin wins, a tie goes to the first, none without web URLs', () => {
+  const other = (path: string) => open({ url: `https://cdn.example.com${path}` })
+  expect(chooseBaseOrigin([other('/a'), open(), open({ url: 'http://app.test/x' })])).toBe('http://app.test')
+  expect(chooseBaseOrigin([other('/a'), open()])).toBe('https://cdn.example.com')
+  expect(chooseBaseOrigin([open(), other('/a')])).toBe('http://app.test')
+  // A first step that is not open/navigate counts its page URL; later clicks do not count
+  expect(
+    chooseBaseOrigin([step({ kind: 'click', pageUrl: 'https://cdn.example.com/p' }), step({ kind: 'click', pageUrl: 'http://app.test/q' })])
+  ).toBe('https://cdn.example.com')
+  // Secret URLs count: their origin is real
+  expect(chooseBaseOrigin([open({ url: 'http://app.test/r?t=%5Bredacted%5D', urlHadSecret: true }), other('/a'), other('/b')])).toBe(
+    'https://cdn.example.com'
+  )
+  const none = build([step({ kind: 'click', pageUrl: 'about:blank', loc: loc({ testId: { attr: 'data-testid', value: 'x', count: 1 } }) })])
+  expect(chooseBaseOrigin([step({ kind: 'click', pageUrl: 'about:blank' })])).toBeNull()
+  expect(none.code).not.toContain('RECORDED_BASE_URL')
+  expect(none.code).not.toContain('baseURL')
+  expect(none.code).not.toContain('App origin:')
+  expect(none.code).toContain("import { test, expect } from '@playwright/test'\n\ntest.use({ storageState: \"playwright/.auth/alice.json\" })\n\n")
+})
+
+test('relative paths: root, query, hash kept; other origin and credentials stay absolute and are listed', () => {
+  const r = build([
+    open(),
+    open({ url: 'http://app.test' }),
+    open({ url: 'http://app.test/?x=1' }),
+    open({ url: 'http://app.test/doc#part' }),
+    open({ url: 'https://cdn.example.com/file' }),
+    open({ url: 'http://user:pw@app.test/secret' })
+  ])
+  expect(bodyOf(r.code)).toEqual([
+    'await page.goto("/team")',
+    'await page.goto("/")',
+    'await page.goto("/?x=1")',
+    'await page.goto("/doc#part")',
+    'await page.goto("https://cdn.example.com/file")',
+    'await page.goto("http://user:pw@app.test/secret")'
+  ])
+  expect(r.code).toContain('// Other origins stay absolute: https://cdn.example.com\n')
+  expect(r.code).toContain('const RECORDED_BASE_URL = "http://app.test"')
+  expect(build([open()]).code).not.toContain('Other origins')
+})
+
+test('header: app origin, BASE_URL precedence and host-bound logins', () => {
+  const r = build([open()])
+  expect(r.code).toContain('// App origin: http://app.test. Pages on it are opened with relative paths against baseURL.')
+  expect(r.code).toContain(
+    '// baseURL is BASE_URL if set, else use.baseURL from playwright.config.ts, else http://app.test. Another environment: BASE_URL=https://staging.example.com npx playwright test tests/sessionforge-agent-run.spec.ts'
+  )
+  expect(r.code).toContain(
+    '// Logins in storageState only work on the host they were exported from: cookies are bound to the domain (any port), localStorage to the exact origin. For another host, export the logins from SessionForge sessions signed in on that host.'
+  )
+  expect(r.code).toContain('// Needs @playwright/test 1.38 or later.')
+})
+
+test('URL checks: the base origin is removed so the check follows BASE_URL; path-only values unchanged', () => {
+  const full = bodyOf(build([open(), step({ kind: 'assert', check: { kind: 'url_contains', value: 'http://app.test/team?tab=2', result: 'pass' } })]).code)
+  expect(full.slice(1)).toEqual([
+    '// SessionForge: origin removed from this URL check so it follows BASE_URL',
+    'await expect(page).toHaveURL(new RegExp("\\\\/team\\\\?tab=2"))'
+  ])
+  const w = bodyOf(build([open(), step({ kind: 'wait_for', wait: { urlContains: 'http://app.test/done', state: 'absent' } })]).code)
+  expect(w.slice(1)).toEqual([
+    '// SessionForge: origin removed from this URL check so it follows BASE_URL',
+    'await expect(page).not.toHaveURL(new RegExp("\\\\/done"))'
+  ])
+  const path = bodyOf(build([open(), step({ kind: 'assert', check: { kind: 'url_contains', value: '/team', result: 'pass' } })]).code)
+  expect(path.slice(1)).toEqual(['await expect(page).toHaveURL(new RegExp("\\\\/team"))'])
+  // The bare origin, or a longer host that only starts with it, is left alone
+  for (const value of ['http://app.test', 'http://app.test.evil.com/x']) {
+    const b = bodyOf(build([open(), step({ kind: 'assert', check: { kind: 'url_contains', value, result: 'pass' } })]).code)
+    expect(b.slice(1)).toEqual([`await expect(page).toHaveURL(new RegExp(${lit(escapeRegExp(value))}))`])
+  }
 })
 
 const CALLEES = new Set([

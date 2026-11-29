@@ -56,7 +56,7 @@ const RESERVED = new Set(
     'break case catch class const continue debugger default delete do else enum export extends false finally for function ' +
     'if import in instanceof new null return super switch this throw true try typeof var void while with yield let static ' +
     'implements interface package private protected public await async of arguments eval undefined NaN Infinity ' +
-    'browser context page test expect process'
+    'browser context page test expect process baseURL'
   ).split(' ')
 )
 
@@ -119,6 +119,57 @@ export function chooseLocator(p: string, loc?: LocatorDescriptor, selector?: str
 
 const isWebUrl = (u: string) => /^https?:\/\//i.test(u)
 
+function parseUrl(u: string): URL | null {
+  try {
+    return new URL(u)
+  } catch {
+    return null
+  }
+}
+
+/** The URL the spec will goto for this step, if any (same rules as the emitters in buildSpec). */
+function gotoTarget(st: RecordedStep, firstOnTab: boolean): string | undefined {
+  if (st.kind === 'open' || st.kind === 'navigate') return st.url ?? st.pageUrl
+  if (!firstOnTab) return undefined
+  return st.kind === 'back' && st.url !== undefined ? st.url : st.pageUrl
+}
+
+/** Web origins of every goto target, in first-use order, with how often each is used. */
+function gotoOrigins(steps: RecordedStep[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  const seen = new Set<string>()
+  for (const st of [...steps].sort((a, b) => a.seq - b.seq)) {
+    const first = !seen.has(st.tabId)
+    seen.add(st.tabId)
+    const u = gotoTarget(st, first)
+    if (u === undefined || !isWebUrl(u)) continue
+    const origin = parseUrl(u)?.origin
+    if (origin && origin !== 'null') counts.set(origin, (counts.get(origin) ?? 0) + 1)
+  }
+  return counts
+}
+
+/** The origin most goto targets use (a tie goes to the one used first); null without web URLs. */
+export function chooseBaseOrigin(steps: RecordedStep[]): string | null {
+  let best: string | null = null
+  let bestN = 0
+  for (const [origin, n] of gotoOrigins(steps)) {
+    if (n > bestN) {
+      best = origin
+      bestN = n
+    }
+  }
+  return best
+}
+
+/** pathname + search + hash when u is on the base origin and has no credentials, else null. */
+function relativeTo(base: string | null, u: string): string | null {
+  if (!base || !isWebUrl(u)) return null
+  const p = parseUrl(u)
+  if (!p || p.origin !== base || p.username || p.password) return null
+  return p.pathname + p.search + p.hash
+}
+
 const ELEMENT_MATCHER: Record<string, string> = {
   visible: '.toBeVisible()',
   hidden: '.toBeHidden()',
@@ -151,19 +202,21 @@ export function buildSpec(input: BuildSpecInput): BuiltSpec {
     if (sessions.has(st.sessionId)) continue
     const k = known.get(st.sessionId)
     const name = k?.name ?? st.sessionName
-    const base = sessionSlug(name)
-    const slug = dedupe(base, slugs, '-')
+    const slugBase = sessionSlug(name)
+    const slug = dedupe(slugBase, slugs, '-')
     sessions.set(st.sessionId, {
       id: st.sessionId,
       name,
       env: k?.env ?? 'local',
-      slug: base,
+      slug: slugBase,
       file: `playwright/.auth/${slug}.json`,
       ident: dedupe(identifierFor(slug), idents, ''),
       tabs: 0
     })
   }
   const multi = sessions.size > 1
+  const base = chooseBaseOrigin(steps)
+  const otherOrigins = [...gotoOrigins(steps).keys()].filter((o) => o !== base)
 
   const envNames = new Set<string>()
   const envHints: Array<{ name: string; hint: string }> = []
@@ -171,9 +224,11 @@ export function buildSpec(input: BuildSpecInput): BuiltSpec {
   let urlN = 0
   let secretN = 0
   const urlExpr = (u: string, hadSecret: boolean) => {
-    if (!hadSecret) return lit(u)
+    const rel = relativeTo(base, u)
+    if (!hadSecret) return lit(rel ?? u)
     const name = dedupe(`SF_URL_${++urlN}`, envNames, '_')
-    envHints.push({ name, hint: `URL with a secret, redacted: ${u}` })
+    const path = rel === null ? '' : `; a path such as ${parseUrl(u)!.pathname}?… works too and follows baseURL`
+    envHints.push({ name, hint: `URL with a secret, redacted: ${u}${path}` })
     return envRef(name)
   }
   const passwordEnv = (s: SessionInfo) => {
@@ -201,7 +256,7 @@ export function buildSpec(input: BuildSpecInput): BuiltSpec {
 
   const startedSessions = new Set<string>()
   const pages = new Map<string, string>()
-  const pageNames = new Set<string>(['page', 'context', 'browser', ...idents])
+  const pageNames = new Set<string>(['page', 'context', 'browser', 'baseURL', ...idents])
   let usesContext = false
   let hasUrlCheck = false
 
@@ -210,7 +265,7 @@ export function buildSpec(input: BuildSpecInput): BuiltSpec {
     if (existing) return existing
     if (multi && !startedSessions.has(s.id)) {
       startedSessions.add(s.id)
-      stmt(`const ${s.ident} = await browser.newContext({ storageState: ${lit(s.file)} })`)
+      stmt(`const ${s.ident} = await browser.newContext({ ${base ? 'baseURL, ' : ''}storageState: ${lit(s.file)} })`)
     }
     let p: string
     if (multi) {
@@ -241,6 +296,10 @@ export function buildSpec(input: BuildSpecInput): BuiltSpec {
     stmt(`await expect(${p}.locator("body"))${absent ? '.not' : ''}.toContainText(${lit(t)}, { useInnerText: true })`)
   const urlCheck = (p: string, x: string, absent: boolean) => {
     hasUrlCheck = true
+    if (base && x.startsWith(base) && /^[/?#]/.test(x.slice(base.length))) {
+      note('SessionForge: origin removed from this URL check so it follows BASE_URL')
+      x = x.slice(base.length)
+    }
     stmt(`await expect(${p})${absent ? '.not' : ''}.toHaveURL(new RegExp(${lit(escapeRegExp(x))}))`)
   }
   const keyCombo = (st: RecordedStep) => {
@@ -344,6 +403,14 @@ export function buildSpec(input: BuildSpecInput): BuiltSpec {
   const header = [
     `Generated by SessionForge on ${date} from an agent run (export_playwright_test).`,
     `Source sessions: ${list.map((s) => `${s.name} (${s.env})`).join(', ')}`,
+    ...(base
+      ? [
+          `App origin: ${base}. Pages on it are opened with relative paths against baseURL.`,
+          `baseURL is BASE_URL if set, else use.baseURL from playwright.config.ts, else ${base}. Another environment: BASE_URL=https://staging.example.com npx playwright test ${specFile}`,
+          'Logins in storageState only work on the host they were exported from: cookies are bound to the domain (any port), localStorage to the exact origin. For another host, export the logins from SessionForge sessions signed in on that host.',
+          ...(otherOrigins.length ? [`Other origins stay absolute: ${otherOrigins.join(', ')}`] : [])
+        ]
+      : []),
     'Export each login first: in SessionForge, Settings → Sessions → Export for Playwright… (or the session\'s right-click menu), saved as:',
     ...list.map((s) =>
       s.env === 'production'
@@ -362,11 +429,18 @@ export function buildSpec(input: BuildSpecInput): BuiltSpec {
     'Needs @playwright/test 1.38 or later.'
   ]
 
-  const fixtures = multi ? '{ browser }' : usesContext ? '{ page, context }' : '{ page }'
+  const fixtures = multi ? (base ? '{ browser, baseURL }' : '{ browser }') : usesContext ? '{ page, context }' : '{ page }'
   const lines = [
     ...header.map(comment),
     "import { test, expect } from '@playwright/test'",
     '',
+    ...(base
+      ? [
+          `const RECORDED_BASE_URL = ${lit(base)}`,
+          'test.use({ baseURL: async ({ baseURL }, use) => use(process.env["BASE_URL"] || baseURL || RECORDED_BASE_URL) })',
+          ...(multi ? [''] : [])
+        ]
+      : []),
     ...(multi ? [] : [`test.use({ storageState: ${lit(list[0]?.file ?? 'playwright/.auth/session.json')} })`, '']),
     `test(${lit(input.testName)}, async (${fixtures}) => {`,
     ...body,

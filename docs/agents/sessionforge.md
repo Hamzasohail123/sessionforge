@@ -34,7 +34,7 @@ Setup for the human is in the README section "Agent Bridge (Cursor, Codex and Cl
 4. `send_request_as { sessions: ["Admin", "Customer"], include_no_session: true, url: "http://localhost:3000/api/admin/billing" }` → check the status per role (for example 200 / 403 / 401).
 5. `export_playwright_test { test_name: "billing is admin only" }` → save the code between the `<untrusted_page_content>` tags as `tests/billing.spec.ts`.
 6. Ask the user to export each login to `playwright/.auth/` (Settings → Sessions → Export for Playwright…, or the session's right-click menu), or call `export_storage_state { session: "Customer" }` for each role. The spec header lists the file names it expects.
-7. The user runs `npx playwright test`.
+7. The user runs `npx playwright test`. The spec opens pages with relative paths, so `BASE_URL=https://staging.example.com npx playwright test` runs it against another environment, with logins exported from sessions on that host.
 
 ## Copy-paste: Cursor rule
 

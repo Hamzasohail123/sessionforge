@@ -238,6 +238,8 @@ Playwright hand-off modules (v0.2.0):
 - **Spec generator** (`src/main/agent/spec-export.ts`, pure): turns recorded steps into a `.spec.ts` with
   one storageState per session, Playwright locators (role, label, text, test id, CSS) chosen to be
   strict-mode safe, and page strings only inside literals. Typed secrets become environment variables.
+  The most-used origin among the gotos becomes `RECORDED_BASE_URL`; `test.use({ baseURL })` resolves it as
+  `BASE_URL`, then `use.baseURL`, then the recorded origin, and pages on it are opened with relative paths.
   `export_playwright_test` returns the text; the Playwright test card saves it through the export service.
 
 `e2e/unit/agent-no-fs.spec.ts` checks that the agent modules and the export builders import no `fs` or

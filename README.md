@@ -187,6 +187,11 @@ To try it without your own app, run the sample in [examples/rbac-demo](./example
 - **Logins**: Settings → Sessions → **Export for Playwright…** (or right-click a session in the session bar) saves the session's cookies, plus the localStorage of its open tabs, as a Playwright [storageState](https://playwright.dev/docs/auth) file. A confirm box comes first (Cancel is the default), then a Save dialog; Playwright's usual folder is `playwright/.auth/`. Production sessions can't be exported. The file is plain text, so keep it out of git (the confirm box can copy the `.gitignore` line).
 - **Checks**: `assert` results appear in Settings → Agent Bridge → Activity → **Test report**, with totals per session. **Export CSV…** saves the rows plus a folder of screenshots. The report and the recorded steps live in memory only. They are cleared when you turn the MCP server off, quit, or click Clear in the activity card, and a session's rows go when you set it to Hidden or close it.
 - **Specs**: the agent calls `export_playwright_test` and saves the returned code in your tests folder, or you click **Export Playwright test…** in the **Playwright test** card next to the Test report. The spec header lists the login files it expects and the command to run it.
+  Pages on the recorded app origin are opened with relative paths. The origin comes from `BASE_URL` if set, else `use.baseURL` in your `playwright.config.ts`, else the address the agent used, so the same spec runs in CI or on staging. Set `BASE_URL` to an origin such as `https://staging.example.com` (no path). A storageState file only works on the host it was exported from (cookies are bound to the domain, localStorage to the origin), so for another host export the logins from sessions signed in on that host. Never commit `playwright/.auth/`.
+
+  ```sh
+  BASE_URL=https://staging.example.com npx playwright test
+  ```
 
 ### Setup
 

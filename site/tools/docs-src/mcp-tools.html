@@ -23,6 +23,9 @@
 <tr><td><code>export_storage_state</code></td><td>Control</td><td>Save a session's login as a Playwright storageState file. You confirm and pick the file; the agent gets only the path and counts. Never for production.</td></tr>
 <tr><td><code>export_playwright_test</code></td><td>Read</td><td>Turn the recorded steps (open, click, type, assert…) into a Playwright <code>.spec.ts</code> and return its text. Writes no file.</td></tr>
 </tbody></table></div>
+<h2>Exported Playwright specs</h2>
+<p>The spec from <code>export_playwright_test</code> loads one storageState file per session from <code>playwright/.auth/</code>; its header lists the file names. Passwords and other secrets typed during the run become environment variables, never literals. Pages on the recorded app origin are opened with relative paths, and the origin comes from <code>BASE_URL</code> if set, else <code>use.baseURL</code> in <code>playwright.config.ts</code>, else the address the agent used. A login file only works on the host it was exported from, so for another host export the logins from sessions signed in on that host, and keep <code>playwright/.auth/</code> out of git.</p>
+<pre data-lang="sh"><code>BASE_URL=https://staging.example.com npx playwright test</code></pre>
 <h2>A typical flow</h2>
 <ol>
 <li><code>list_sessions</code> → see <code>Admin</code> and <code>Customer</code> and your access to each.</li>

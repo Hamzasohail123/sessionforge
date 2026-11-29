@@ -47,6 +47,8 @@ The bug: a **Customer** gets `200` on `/api/admin/billing` and can open `/admin/
 
    Against the bugged server the Customer check fails.
 
+   The spec opens pages with paths relative to its base URL. If you recorded on port 4100 and later start a second copy with `PORT=4200`, run the same spec against it with `BASE_URL=http://127.0.0.1:4200 npx playwright test`. It is the same host, so the exported logins still apply.
+
 ## Show the fixed state
 
 ```sh

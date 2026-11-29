@@ -211,7 +211,7 @@
         <source src="assets/video/demo.mp4" type="video/mp4">
       </video>
     </figure>
-    <p class="caption" id="demo-desc">A real recording, no sound, about 19 seconds. A coding agent connected over MCP finds order #1042 in the Admin pane and refunds it, and the Customer pane shows "Refunded" a second later. Then four roles sit in a 2x2 grid, one of them production.</p>
+    <p class="caption" id="demo-desc">A real recording, no sound, about 47 seconds, on examples/rbac-demo. An agent connected over MCP opens the billing page as Admin and Customer, gets 200 for both from the billing API, and <code>assert</code> fails for Customer. The run and both logins are exported, and <code>npx playwright test</code> fails. After the fix the Customer sees "Forbidden" and the same test passes. The terminal frames show that command's real output.</p>
   </section>
 
   <nav class="platforms container" aria-label="Platforms">
@@ -274,6 +274,20 @@ test("Billing is admin-only", async ({ browser, baseURL }) =&gt; {
   await expect(adminPage.locator("body")).toContainText("INV-1001", { useInnerText: true })
   await expect(customerPage.locator("body")).toContainText("Forbidden", { useInnerText: true })
   …</code></pre></div>
+      </div>
+    </div>
+    <div class="container">
+      <figure class="frame reveal">
+        <div class="frame-bar" aria-hidden="true"><i></i><i></i><i></i><span>Admin · Customer on /admin/billing</span></div>
+        <a class="zoom" href="assets/shots/handoff-split.webp" data-zoom><img src="assets/shots/handoff-split-1440.webp" srcset="assets/shots/handoff-split-1440.webp 1440w, assets/shots/handoff-split.webp 2880w" sizes="(min-width: 1248px) 1200px, calc(100vw - 40px)" width="1440" height="900" loading="lazy" decoding="async" alt="Admin and Customer side by side on the billing page of examples/rbac-demo, both pane headers with the yellow Agent label and a Stop button. The Customer pane wrongly lists invoices INV-1001 and INV-1002."></a>
+      </figure>
+    </div>
+    <div class="container">
+      <div class="stack-shots">
+        <div class="panel reveal"><figure class="frame frame-plain fit"><a class="zoom" href="assets/shots/handoff-report-card.webp" data-zoom><img src="assets/shots/handoff-report-card-1x.webp" srcset="assets/shots/handoff-report-card-1x.webp 1x, assets/shots/handoff-report-card.webp 2x" width="770" height="314" loading="lazy" decoding="async" alt="The Test report card: 1 passed, 1 failed. Admin: 1 passed, Customer: 1 failed. Rows: Customer is forbidden, FAIL; Admin sees invoices, PASS. Buttons Export CSV… and Clear."></a></figure></div>
+        <div class="panel reveal"><figure class="frame frame-plain fit"><a class="zoom" href="assets/shots/handoff-spec-card.webp" data-zoom><img src="assets/shots/handoff-spec-card-1x.webp" srcset="assets/shots/handoff-spec-card-1x.webp 1x, assets/shots/handoff-spec-card.webp 2x" width="770" height="156" loading="lazy" decoding="async" alt="The Playwright test card with Admin (2 steps) and Customer (2 steps) checked and an Export Playwright test… button."></a></figure></div>
+        <div class="panel reveal"><figure class="frame frame-plain fit"><a class="zoom" href="assets/shots/handoff-menu.webp" data-zoom><img src="assets/shots/handoff-menu-1x.webp" srcset="assets/shots/handoff-menu-1x.webp 1x, assets/shots/handoff-menu.webp 2x" width="560" height="73" loading="lazy" decoding="async" alt="Right-click on the Customer session in the session bar opens a menu with Export for Playwright…."></a></figure></div>
+        <div class="panel reveal"><figure class="frame frame-plain fit"><a class="zoom" href="assets/shots/handoff-sessions-modal.webp" data-zoom><img src="assets/shots/handoff-sessions-modal-1x.webp" srcset="assets/shots/handoff-sessions-modal-1x.webp 1x, assets/shots/handoff-sessions-modal.webp 2x" width="1098" height="429" loading="lazy" decoding="async" alt="Settings → Sessions: Admin and Customer each have an Export for Playwright… button; the button for the Prod Admin production session is greyed out."></a></figure></div>
       </div>
     </div>
   </section>

@@ -23,7 +23,7 @@ SessionForge is the logged-in browser for coding agents. Sign in as Admin, Custo
 
 </div>
 
-<!-- Demo GIF goes here once recorded: ![SessionForge: an agent checks Admin and Customer side by side](./docs/release/demo.gif) -->
+![SessionForge demo, a real recording: an agent opens /admin/billing as Admin and Customer, assert fails for Customer, the run is exported as a Playwright test that fails, and after the fix the same test passes.](./docs/release/demo.gif)
 
 Get notified of new versions: on GitHub click **Watch → Custom → Releases**. SessionForge v0.1.1 and later also tell you when an update is out (Settings → General → Check for updates).
 
@@ -183,6 +183,10 @@ To try it without your own app, run the sample in [examples/rbac-demo](./example
 | `export_playwright_test` | Read | Turn the recorded steps (open, click, type, assert…) into a Playwright `.spec.ts` and return its text. Writes no file. |
 
 ### Playwright hand-off
+
+![Admin and Customer side by side on /admin/billing of examples/rbac-demo, both panes with the yellow Agent label: the Customer pane wrongly lists the invoices INV-1001 and INV-1002.](./site/assets/shots/handoff-split-1440.webp)
+
+![Settings → MCP Server → Activity: the Test report with 1 passed, 1 failed (Customer is forbidden: FAIL, Admin sees invoices: PASS), Export CSV… and Clear, and the Playwright test card with Admin and Customer checked and Export Playwright test…, and the agent activity log with the assert, send_request_as and export calls.](./site/assets/shots/handoff-activity-modal-1x.webp)
 
 - **Logins**: Settings → Sessions → **Export for Playwright…** (or right-click a session in the session bar) saves the session's cookies, plus the localStorage of its open tabs, as a Playwright [storageState](https://playwright.dev/docs/auth) file. A confirm box comes first (Cancel is the default), then a Save dialog; Playwright's usual folder is `playwright/.auth/`. Production sessions can't be exported. The file is plain text, so keep it out of git (the confirm box can copy the `.gitignore` line).
 - **Checks**: `assert` results appear in Settings → Agent Bridge → Activity → **Test report**, with totals per session. **Export CSV…** saves the rows plus a folder of screenshots. The report and the recorded steps live in memory only. They are cleared when you turn the MCP server off, quit, or click Clear in the activity card, and a session's rows go when you set it to Hidden or close it.

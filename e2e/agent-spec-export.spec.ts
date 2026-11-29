@@ -74,6 +74,7 @@ function scrubbedEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
     if (/^(SESSIONFORGE_|PW_|PLAYWRIGHT_|TEST_)/.test(k) && k !== 'PLAYWRIGHT_BROWSERS_PATH') delete env[k]
   }
   delete env.FORCE_COLOR
+  delete env.BASE_URL
   return { ...env, ...extra }
 }
 
@@ -113,7 +114,7 @@ test('finding 9: before any step the UI export is disabled and the IPC returns e
 })
 
 test('round trip: the exported spec type-checks and passes in real Playwright with the exported logins', async () => {
-  test.setTimeout(240_000)
+  test.setTimeout(420_000)
   // Step 3: the agent's run
   await ok('open', { session: 'Alice', url: `${server.base}/team` })
   let snap = (await ok('snapshot', { session: 'Alice' })).text
@@ -148,14 +149,25 @@ test('round trip: the exported spec type-checks and passes in real Playwright wi
   )
   expect(r.text).toContain('Before running: export logins to playwright/.auth/alice.json, playwright/.auth/bob.json.')
   expect(r.text).toContain('Set env vars: SF_ALICE_PASSWORD.')
+  expect(r.text).toContain('To run against another host, set BASE_URL; export the logins from sessions on that host.')
   const code = unwrapUntrusted(r.text)
   mcpSpec = code
   expect(code).toContain('//   SF_ALICE_PASSWORD: password typed in session Alice')
   expect(code).toContain('process.env["SF_ALICE_PASSWORD"]!')
   expect(code).toMatch(/\/\/ TODO: fragile locator[^\n]*\n\s+await alicePage\.locator\("body > button:nth-of-type\(2\)"\)(\.first\(\))?\.click\(\)/)
   expect(code).toContain(
-    `  const bobPage = await bob.newPage()\n  // SessionForge: the agent started in an already-open tab\n  await bobPage.goto(${JSON.stringify(`${server.base}/app`)})`
+    '  const bobPage = await bob.newPage()\n  // SessionForge: the agent started in an already-open tab\n  await bobPage.goto("/app")'
   )
+  // The origin is declared once; every goto is a relative path against baseURL
+  expect(code).toContain(`const RECORDED_BASE_URL = ${JSON.stringify(server.base)}`)
+  expect(code).toContain('async ({ browser, baseURL }) => {')
+  expect(code).toContain('browser.newContext({ baseURL, storageState: "playwright/.auth/alice.json" })')
+  const gotos = code.split('\n').filter((l) => l.includes('.goto('))
+  expect(gotos.length).toBeGreaterThan(1)
+  for (const l of gotos) expect(l).toMatch(/\.goto\("\/|\.goto\(process\.env\["SF_URL_\d+"\]!\)/)
+  expect(code.split('\n').filter((l) => !l.startsWith('//') && l.includes(server.base))).toEqual([
+    `const RECORDED_BASE_URL = ${JSON.stringify(server.base)}`
+  ])
   expect(code).toContain('getByTestId("note").fill("hello")')
   expect(code).toContain('getByRole("button", { name: "Save", exact: true }).click()')
 
@@ -170,12 +182,11 @@ test('round trip: the exported spec type-checks and passes in real Playwright wi
     mkdirSync(join(rt, dirname(f)), { recursive: true })
     await copyFile(files[basename(f)], join(rt, f))
   }
-  await writeFile(
-    join(rt, 'playwright.config.ts'),
+  // An explicit outputDir: with the default, the inner run cleaned the folder that holds this spec
+  const config = (use: string) =>
     "import { defineConfig } from '@playwright/test'\n" +
-      // An explicit outputDir: with the default, the inner run cleaned the folder that holds this spec
-      "export default defineConfig({ testDir: '.', outputDir: './pw-output', use: { browserName: 'chromium', headless: true }, workers: 1 })\n"
-  )
+    `export default defineConfig({ testDir: '.', outputDir: './pw-output', use: { browserName: 'chromium', headless: true${use} }, workers: 1 })\n`
+  await writeFile(join(rt, 'playwright.config.ts'), config(''))
   await writeFile(
     join(rt, 'tsconfig.json'),
     JSON.stringify(
@@ -203,16 +214,47 @@ test('round trip: the exported spec type-checks and passes in real Playwright wi
 
   // Step 7: real Playwright
   test.skip(!existsSync(chromium.executablePath()), 'run npx playwright install chromium')
-  const pw = await run(
-    process.execPath,
-    [join(projectRoot, 'node_modules/@playwright/test/cli.js'), 'test', '--config', join(rt, 'playwright.config.ts'), '--reporter=list'],
-    rt,
-    env,
-    120_000
-  )
-  expect(pw.out, pw.out).toMatch(/(\d+) passed/)
-  expect(pw.out, pw.out).not.toContain('failed')
-  expect(pw.code, pw.out).toBe(0)
+  const playwright = async (configFile: string, runEnv: NodeJS.ProcessEnv) => {
+    const pw = await run(
+      process.execPath,
+      [join(projectRoot, 'node_modules/@playwright/test/cli.js'), 'test', '--config', join(rt, configFile), '--reporter=list'],
+      rt,
+      runEnv,
+      120_000
+    )
+    expect(pw.out, pw.out).toMatch(/(\d+) passed/)
+    expect(pw.out, pw.out).not.toContain('failed')
+    expect(pw.code, pw.out).toBe(0)
+  }
+  // Requests from the inner Playwright run (the app's own requests are not headless Chrome)
+  const specHits = (s: AgentTestServer, from: number) =>
+    s.hits.slice(from).filter((h) => String(h.headers['user-agent'] ?? '').includes('HeadlessChrome'))
+  const teamUsers = (hits: ReturnType<typeof specHits>) => [...new Set(hits.filter((h) => h.path === '/team').map((h) => h.user))].sort()
+
+  let from = server.hits.length
+  await playwright('playwright.config.ts', env)
+  expect(teamUsers(specHits(server, from))).toEqual(['alice', 'bob'])
+
+  // The same spec against a second server on another port (same host, so the exported cookies apply)
+  const server2 = await startAgentTestServer()
+  try {
+    expect(server2.base).not.toBe(server.base)
+    // (a) BASE_URL wins over the recorded origin
+    from = server.hits.length
+    let from2 = server2.hits.length
+    await playwright('playwright.config.ts', { ...env, BASE_URL: server2.base })
+    expect(teamUsers(specHits(server2, from2))).toEqual(['alice', 'bob'])
+    expect(specHits(server, from)).toEqual([])
+    // (b) no BASE_URL: use.baseURL from the config wins over the recorded origin
+    await writeFile(join(rt, 'playwright.base.config.ts'), config(`, baseURL: ${JSON.stringify(server2.base)}`))
+    from = server.hits.length
+    from2 = server2.hits.length
+    await playwright('playwright.base.config.ts', env)
+    expect(teamUsers(specHits(server2, from2))).toEqual(['alice', 'bob'])
+    expect(specHits(server, from)).toEqual([])
+  } finally {
+    await server2.close()
+  }
   await rm(rt, { recursive: true, force: true })
 })
 

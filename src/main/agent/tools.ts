@@ -1332,7 +1332,8 @@ export function buildTools(): ToolDef[] {
         const note =
           'Save the code between <untrusted_page_content> and </untrusted_page_content> (not the tags) as ' +
           `tests/${sessionSlug(a.test_name)}.spec.ts. Before running: export logins to ` +
-          `${spec.storageStateFiles.map((f) => f.file).join(', ')}. Set env vars: ${env}.`
+          `${spec.storageStateFiles.map((f) => f.file).join(', ')}. Set env vars: ${env}.` +
+          ' To run against another host, set BASE_URL; export the logins from sessions on that host.'
         return {
           content: [
             { type: 'text', text: note },

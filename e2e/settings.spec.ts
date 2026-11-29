@@ -178,7 +178,8 @@ test('settings search finds real tabs, supports keyboard navigation, and stays r
   await expect(ctx.page.locator('[data-testid="settings-search-result-agent-editors"]')).toBeVisible()
   await ctx.page.locator('[data-testid="settings-search-result-agent-editors"]').click()
   await expect(ctx.page.locator('[data-testid="settings-subtab-editors"]')).toHaveAttribute('data-state', 'active')
-  await expect(ctx.page.locator('[data-testid="settings-scroll"]')).toHaveJSProperty('scrollWidth', await ctx.page.locator('[data-testid="settings-scroll"]').evaluate((el) => el.clientWidth))
+  // Read both widths in one evaluate: a clientWidth read before a resize settles goes stale
+  await expect.poll(() => ctx.page.locator('[data-testid="settings-scroll"]').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
   await capture(ctx.app, 'settings-search-mcp')
 
   await setContentSize(ctx.app, 1024, 700)
@@ -186,7 +187,7 @@ test('settings search finds real tabs, supports keyboard navigation, and stays r
   await expect(ctx.page.locator('[data-testid="settings-search-no-results"]')).toContainText('No settings found')
   await expect(ctx.page.locator('[data-testid="settings-search-no-results-suggestion"]')).toContainText('MCP, Cursor, sessions, or shortcuts')
   const smallSettingsScroll = ctx.page.locator('[data-testid="settings-scroll"]')
-  await expect(smallSettingsScroll).toHaveJSProperty('scrollWidth', await smallSettingsScroll.evaluate((el) => el.clientWidth))
+  await expect.poll(() => smallSettingsScroll.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
   await capture(ctx.app, 'settings-search-no-results')
   await closeSettings(ctx)
   await setContentSize(ctx.app, 1400, 900)

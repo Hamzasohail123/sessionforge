@@ -48,6 +48,14 @@ export interface SessionImportedEvent {
   /** 'signin': a "Sign in with Chrome" login went into an existing session */
   kind?: 'import' | 'signin'
 }
+/** Payload of the main → renderer 'playwright:exported' event (counts and the user-chosen path only). */
+export interface PlaywrightExportedEvent {
+  sessionName: string
+  path: string
+  cookies: number
+  origins: number
+  skippedOrigins: number
+}
 export interface PaneRect {
   paneId: PaneId
   x: number

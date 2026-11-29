@@ -1,7 +1,7 @@
 {
   "name": "sessionforge",
-  "version": "0.1.1",
-  "description": "Open-source multi-session browser for QA and developers with Playwright built in",
+  "version": "0.2.0",
+  "description": "Open-source multi-session browser for coding agents and QA: every role logged in, with logins and agent runs handed off to Playwright",
   "main": "dist-electron/main/index.js",
   "desktopName": "sessionforge.desktop",
   "bin": {

@@ -1,7 +1,12 @@
-// Agent Bridge functional tests (design §21.3 F1–F13): the official MCP SDK client over HTTP and
+// Agent Bridge functional tests (design §21.3 F1–F13; launch design §3.5 F14: assert, test report, CSV
+// export through the Save-dialog stub): the official MCP SDK client over HTTP and
 // over the stdio bridge, against a local test app. Temp profile, free ports, no internet.
 import { test, expect } from '@playwright/test'
 import { connect } from 'node:net'
+import { existsSync } from 'node:fs'
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { launchApp, relaunch, teardown, waitFor, wm, type AppCtx } from './fixtures/app'
 import { capture } from './fixtures/capture'
@@ -16,8 +21,11 @@ import {
   httpClient,
   makeSession,
   openSettings,
+  parseCsv,
   setGrant,
-  stdioClient
+  stdioClient,
+  unwrapUntrusted,
+  type CallResult
 } from './fixtures/mcp'
 import type { Session } from '../src/main/types'
 
@@ -29,6 +37,7 @@ let client: Client
 let alice: Session
 let bob: Session
 let aliceTab: string
+let saveDir: string
 
 const SECRETS = ['page-secret', 'alice-secret-cookie', 'bob-secret-cookie']
 
@@ -66,7 +75,9 @@ async function snapshot(session = 'Alice'): Promise<string> {
 
 test.beforeAll(async () => {
   server = await startAgentTestServer()
-  ctx = await launchApp()
+  // The Save dialog is the e2e stub (F14 CSV export)
+  saveDir = await mkdtemp(join(tmpdir(), 'sessionforge-save-'))
+  ctx = await launchApp({ env: { SESSIONFORGE_TEST_SAVE_DIR: saveDir } })
   alice = (await makeSession(ctx, server.base, 'Alice', 'alice', 'admin', 'local', '#ef4444')).session
   bob = (await makeSession(ctx, server.base, 'Bob', 'bob', 'customer', 'local', '#3b82f6')).session
   await ctx.page.reload()
@@ -77,6 +88,7 @@ test.afterAll(async () => {
   await client?.close().catch(() => undefined)
   await teardown(ctx)
   await server?.close()
+  if (saveDir) await rm(saveDir, { recursive: true, force: true })
 })
 
 test('F1: disabled by default', async () => {
@@ -103,7 +115,17 @@ test('F2: enable via the UI, connect, list tools and sessions', async () => {
   // The read-only approval preset uses exactly the tools annotated readOnlyHint
   const readOnly = tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name)
   expect(readOnly.sort()).toEqual(
-    ['console_logs', 'get_layout', 'list_sessions', 'network_log', 'screenshot', 'snapshot', 'wait_for'].sort()
+    [
+      'assert',
+      'console_logs',
+      'export_playwright_test',
+      'get_layout',
+      'list_sessions',
+      'network_log',
+      'screenshot',
+      'snapshot',
+      'wait_for'
+    ].sort()
   )
   const r = await call(client, 'list_sessions')
   expect(r.text).toContain('<untrusted_page_content>')
@@ -339,7 +361,7 @@ test('F10: stdio bridge lists tools, reports "not running", replays after re-ena
   const token = await bridgeToken(ctx)
   const stdio = await stdioClient(ctx, token)
   try {
-    expect((await stdio.listTools()).tools).toHaveLength(17)
+    expect((await stdio.listTools()).tools).toHaveLength(20)
     const r = await call(stdio, 'list_sessions')
     expect(r.json.sessions).toHaveLength(2)
 
@@ -410,6 +432,197 @@ test('F12: activity rows have outcomes and no secrets', async () => {
   for (const s of [...SECRETS, token]) expect(all).not.toContain(s)
 })
 
+// ---------------------------------------------------------------- F14: assert and the test report
+
+let lastTotals = { passed: 0, failed: 0 }
+/** assert on Alice (no screenshot unless asked): always a result, never an error */
+async function check(args: Record<string, unknown>): Promise<CallResult> {
+  const r = await call(client, 'assert', { session: 'Alice', screenshot: false, ...args })
+  expect(r.isError, r.text).toBe(false)
+  expect(r.json, r.text).not.toBeNull()
+  lastTotals = r.json.totals
+  return r
+}
+
+test('F14: assert passes, fails as a result, waits for late text, checks elements, URL and title', async () => {
+  const nav = await call(client, 'navigate', { session: 'Alice', url: `${server.base}/checks` })
+  expect(nav.isError, nav.text).toBe(false)
+  // "Later" appears 1 s after load; the default timeout (3 s) waits for it
+  const later = await check({ name: 'late text', text_visible: 'Later' })
+  expect(later.json).toMatchObject({ result: 'pass', name: 'late text', expected: 'text "Later" visible' })
+
+  // Image by default
+  const welcome = await call(client, 'assert', { session: 'Alice', name: 'welcome', text_visible: 'Welcome' })
+  expect(welcome.isError, welcome.text).toBe(false)
+  expect(welcome.json.result).toBe('pass')
+  expect(welcome.images).toHaveLength(1)
+  expect(welcome.images[0].mimeType).toBe('image/png')
+  expect(pngWidth(welcome.images[0].data)).toBeLessThanOrEqual(1280)
+  expect(welcome.json.screenshot).toBeUndefined()
+  expect(welcome.text).toContain('<untrusted_page_content>')
+  lastTotals = welcome.json.totals
+
+  // A FAIL is a result (isError false), not an error
+  const nope = await check({ name: 'missing text', text_visible: 'Nope', timeout_ms: 500 })
+  expect(nope.images).toHaveLength(0)
+  expect(nope.json).toMatchObject({ result: 'fail', actual: 'text not found', expected: 'text "Nope" visible' })
+  expect(nope.json.elapsed_ms).toBeGreaterThanOrEqual(400)
+  expect((await check({ name: 'hidden text', text_hidden: 'Nope' })).json.result).toBe('pass')
+  expect((await check({ name: 'shown text', text_hidden: 'Welcome', timeout_ms: 300 })).json).toMatchObject({
+    result: 'fail',
+    actual: 'text is on the page'
+  })
+
+  // Elements by selector and by ref
+  expect((await check({ name: 'pay disabled', element: { selector: '[data-testid="pay"]', state: 'disabled' } })).json.result).toBe(
+    'pass'
+  )
+  const enabled = await check({ name: 'pay enabled', element: { selector: '[data-testid="pay"]', state: 'enabled' }, timeout_ms: 300 })
+  expect(enabled.json).toMatchObject({ result: 'fail', actual: 'visible, disabled' })
+  const remember = refOf(await snapshot(), 'Remember me')
+  const checked = await check({ name: 'remember me', element: { ref: remember, state: 'checked' } })
+  expect(checked.json).toMatchObject({ result: 'pass', expected: `element ${remember} checked`, actual: 'visible, enabled, checked' })
+  const email = await check({ name: 'email value', element: { selector: '#email', state: 'visible', value_equals: 'alice@example.com' } })
+  expect(email.json).toMatchObject({ result: 'pass', actual: 'visible, enabled, value "alice@example.com"' })
+  expect(email.json.expected).toBe('element selector "#email" visible with value "alice@example.com"')
+  const wrong = await check({ name: 'email wrong', element: { selector: '#email', state: 'enabled', value_equals: 'bob@x' }, timeout_ms: 300 })
+  expect(wrong.json.result).toBe('fail')
+  // Finding 8: an element without a value FAILs instead of comparing its text
+  const div = await check({ name: 'div value', element: { selector: '#plain', state: 'visible', value_equals: 'Plain div' } })
+  expect(div.json).toMatchObject({ result: 'fail', actual: 'element has no value' })
+  expect(div.json.elapsed_ms).toBeLessThan(1000)
+
+  // URL and title
+  expect((await check({ name: 'url', url_contains: '/checks' })).json).toMatchObject({ result: 'pass', actual: `${server.base}/checks` })
+  expect((await check({ name: 'title', title_contains: 'Checks page' })).json.result).toBe('pass')
+  expect((await check({ name: 'title wrong', title_contains: 'Nope', timeout_ms: 300 })).json).toMatchObject({
+    result: 'fail',
+    actual: 'Checks page'
+  })
+
+  // Bad arguments are errors, not results
+  for (const bad of [
+    { name: 'two', text_visible: 'a', url_contains: 'b' },
+    { name: 'none' },
+    { name: 'both', element: { ref: 'e1', selector: '#x', state: 'visible' } },
+    { name: 'hidden value', element: { selector: '#email', state: 'hidden', value_equals: 'x' } }
+  ]) {
+    const r = await call(client, 'assert', { session: 'Alice', ...bad })
+    expect(r.isError, JSON.stringify(bad)).toBe(true)
+    expect(r.text).toContain('ERROR invalid_arguments')
+  }
+  // 14 checks above (the argument errors add no rows)
+  expect(lastTotals).toEqual({ passed: 8, failed: 6 })
+})
+
+test('F14: element states follow Playwright (opacity, visibility, size, fieldset, aria-disabled, roles)', async () => {
+  const nav = await call(client, 'navigate', { session: 'Alice', url: `${server.base}/states` })
+  expect(nav.isError, nav.text).toBe(false)
+  const pass: Array<[string, string]> = [
+    ['#faded', 'visible'],
+    ['#invisible', 'hidden'],
+    ['#zero', 'hidden'],
+    ['#missing', 'hidden'],
+    ['#in-fieldset', 'disabled'],
+    ['#in-legend', 'enabled'],
+    ['#aria-child', 'disabled'],
+    ['#role-checkbox', 'checked']
+  ]
+  for (const [selector, state] of pass) {
+    const r = await check({ name: `${selector} ${state}`, element: { selector, state }, timeout_ms: 500 })
+    expect(r.json.result, `${selector} ${state}: ${r.json.actual}`).toBe('pass')
+  }
+  const plain = await check({ name: 'plain checked', element: { selector: '#plain', state: 'checked' } })
+  expect(plain.json).toMatchObject({ result: 'fail', actual: 'element is not a checkbox or radio' })
+  const missing = await check({ name: 'missing visible', element: { selector: '#missing', state: 'visible' }, timeout_ms: 300 })
+  expect(missing.json).toMatchObject({ result: 'fail', actual: 'no element matches' })
+})
+
+test('F14: locators in the exported spec follow Playwright (role names, counts, no contenteditable role)', async () => {
+  // Alice is still on /states. Each click is exported alone (last_steps: 1); its line shows the chosen locator.
+  const clickLine = async (target: { ref: string } | { selector: string }): Promise<string> => {
+    const c = await call(client, 'click', { session: 'Alice', ...target })
+    expect(c.isError, c.text).toBe(false)
+    const r = await call(client, 'export_playwright_test', { sessions: ['Alice'], last_steps: 1 })
+    expect(r.isError, r.text).toBe(false)
+    const line = unwrapUntrusted(r.text)
+      .split('\n')
+      .find((l) => l.includes('.click('))
+    expect(line, r.text).toBeDefined()
+    return line!
+  }
+  const snap = await snapshot()
+  // Finding 1: Playwright names the link by its content ("Home"), not by its title like the snapshot
+  expect(await clickLine({ ref: refOf(snap, 'Go to dashboard') })).toContain('getByRole("link", { name: "Home", exact: true })')
+  // Finding 1: a contenteditable div has no role in Playwright; an image-only button's name is the alt text
+  const editable = await clickLine({ ref: refOf(snap, 'Editable area') })
+  expect(editable).not.toContain('getByRole')
+  expect(editable).toContain('getByText("Editable area", { exact: true })')
+  expect(await clickLine({ selector: '#img-button' })).not.toContain('getByRole')
+  // A label via aria-labelledby that duplicates a <label> text: label count 2, so no getByLabel
+  const byLabel = await clickLine({ ref: refOf(snap, 'Email address') })
+  expect(byLabel).not.toContain('getByLabel')
+  expect(byLabel).not.toContain('getByRole')
+  expect(byLabel).toContain('locator("#by-label")')
+  // input[list] is a combobox in Playwright: no role candidate, its aria-label is unique
+  const list = await clickLine({ ref: refOf(snap, 'Fruit') })
+  expect(list).not.toContain('getByRole')
+  expect(list).toContain('getByLabel("Fruit", { exact: true })')
+  // Nested <div><span>: only the innermost element counts, so the text is unique
+  expect(await clickLine({ selector: '#nested' })).toContain('getByText("Nested text", { exact: true })')
+  // input[type=submit][value=Store] next to <button>Store</button>: text count 2
+  const store = await clickLine({ selector: '#button-save' })
+  expect(store).not.toContain('getByText')
+  expect(store).toContain('locator("#button-save")')
+})
+
+test('F14: Settings shows the report totals, exports CSV with screenshots, and Activity Clear empties it', async () => {
+  // One more with a screenshot, so the export has at least two image files
+  const shot = await call(client, 'assert', { session: 'Alice', name: 'states title', title_contains: 'States' })
+  expect(shot.images).toHaveLength(1)
+  lastTotals = shot.json.totals
+  const total = lastTotals.passed + lastTotals.failed
+
+  await openSettings(ctx, 'activity')
+  await expect(ctx.page.locator('[data-testid="report-totals"]')).toHaveText(`${lastTotals.passed} passed, ${lastTotals.failed} failed`)
+  await expect(ctx.page.locator('[data-testid="report-row"]')).toHaveCount(total)
+  await expect(ctx.page.locator('[data-testid="report-session"]')).toHaveText([`Alice: ${lastTotals.passed} passed, ${lastTotals.failed} failed`])
+  await expect(ctx.page.locator('[data-testid="report-row"]').first()).toContainText('states title')
+
+  await ctx.page.click('[data-testid="report-export"]')
+  const csvName = await waitFor(async () => (await readdir(saveDir)).find((n) => n.endsWith('.csv')), 10_000, 'CSV saved')
+  expect(csvName).toMatch(/^sessionforge-report-\d{8}-\d{4}\.csv$/)
+  const csv = await readFile(join(saveDir, csvName), 'utf8')
+  expect(csv.charCodeAt(0)).toBe(0xfeff)
+  const [header, ...rows] = parseCsv(csv)
+  expect(header).toEqual(['time', 'case', 'session', 'check', 'expected', 'actual', 'result', 'url', 'screenshot'])
+  expect(rows).toHaveLength(total)
+  // Oldest first
+  expect(rows[0][1]).toBe('late text')
+  expect(rows[rows.length - 1][1]).toBe('states title')
+  expect(rows.filter((r) => r[6] === 'pass')).toHaveLength(lastTotals.passed)
+  const shots = rows.map((r) => r[8]).filter(Boolean)
+  expect(shots.length).toBeGreaterThanOrEqual(2)
+  for (const rel of shots) {
+    expect(rel).toMatch(new RegExp(`^${csvName.replace(/\.csv$/, '')}-screenshots/\\d{3}-alice-(pass|fail)\\.png$`))
+    expect(existsSync(join(saveDir, rel)), rel).toBe(true)
+  }
+  const dialog = await wm(ctx.app, (sf) => sf.exportService.lastDialogForTest())
+  expect(dialog).toMatchObject({ kind: 'report', defaultName: csvName })
+  expect(dialog?.confirm).toBeUndefined()
+
+  await ctx.page.click('[data-testid="activity-clear"]')
+  await expect(ctx.page.locator('[data-testid="report-empty"]')).toHaveText('No checks yet. Agents add rows with the assert tool.')
+  await expect(ctx.page.locator('[data-testid="report-export"]')).toBeDisabled()
+  await closeSettings(ctx)
+  const after = await ctx.page.evaluate(() => window.api.agent.report.list())
+  expect(after).toEqual({ summary: { passed: 0, failed: 0, sessions: [] }, rows: [] })
+  expect(await ctx.page.evaluate(() => window.api.agent.report.exportCsv())).toEqual({ saved: false, reason: 'empty' })
+  // The next check starts the totals again
+  expect((await check({ name: 'fresh', title_contains: 'States' })).json.totals).toEqual({ passed: 1, failed: 0 })
+  await call(client, 'navigate', { session: 'Alice', url: `${server.base}/app` })
+})
+
 test('F13: rotation gives 401 to an existing client and the new token works', async () => {
   const token = await bridgeToken(ctx)
   expect((await call(client, 'list_sessions')).isError).toBe(false)
@@ -431,7 +644,7 @@ test('F13: the token survives a relaunch (needs the OS keyring)', async () => {
   test.skip(!available, 'safeStorage (OS keyring) is not available in this launch')
   const token = await bridgeToken(ctx)
   await client.close().catch(() => undefined)
-  ctx = await relaunch(ctx)
+  ctx = await relaunch(ctx, { env: { SESSIONFORGE_TEST_SAVE_DIR: saveDir } })
   await waitFor(() => ctx.page.evaluate(() => window.api.agent.getStatus().then((s) => s.state === 'listening')))
   client = await httpClient(ctx, token)
   expect((await call(client, 'list_sessions')).isError).toBe(false)

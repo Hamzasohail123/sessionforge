@@ -9,6 +9,7 @@ import type {
   LayoutState,
   PaneId,
   PaneRect,
+  PlaywrightExportedEvent,
   SessionImportedEvent,
   ShortcutAction,
   ShortcutEvent,
@@ -822,6 +823,10 @@ export class WindowManager {
   /** Tell the renderer an import finished (it refreshes its lists and shows a toast). */
   notifyImported(evt: SessionImportedEvent): void {
     this.send('session:imported', evt)
+  }
+  /** Tell the renderer a Playwright login file was saved (it shows a toast). */
+  notifyExported(evt: PlaywrightExportedEvent): void {
+    this.send('playwright:exported', evt)
   }
 
   // ---- Agent Bridge accessors (read-mostly)

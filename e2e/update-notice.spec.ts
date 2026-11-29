@@ -13,6 +13,10 @@ import { version as APP_VERSION } from '../package.json'
 test.describe.configure({ mode: 'serial' })
 
 const DAY_PLUS = 25 * 3_600_000
+// Releases newer than the app under test, derived from package.json so a version bump keeps them newer
+const [MAJOR, MINOR] = APP_VERSION.split('.').map(Number)
+const NEWER = `${MAJOR}.${MINOR + 1}.0`
+const NEWEST = `${MAJOR}.${MINOR + 2}.0`
 let release: ReleaseServer
 let pages: TestServer
 let ctx: AppCtx | undefined
@@ -92,12 +96,12 @@ test('1: without a test endpoint (every other spec) there is no request and no b
 })
 
 test('2: a newer release shows the bar above the session bar; one cookie-less request', async () => {
-  release.set({ tag: 'v0.2.0' })
+  release.set({ tag: `v${NEWER}` })
   const before = release.hits.length
   const c = (ctx = await launch())
   await expect(bar(c)).toBeVisible()
-  await expect(bar(c)).toHaveAttribute('data-version', '0.2.0')
-  await expect(c.page.getByTestId('update-notice-text')).toHaveText(`SessionForge 0.2.0 is available. You have ${APP_VERSION}.`)
+  await expect(bar(c)).toHaveAttribute('data-version', NEWER)
+  await expect(c.page.getByTestId('update-notice-text')).toHaveText(`SessionForge ${NEWER} is available. You have ${APP_VERSION}.`)
   expect(release.hits.length).toBe(before + 1)
   const { headers } = release.hits[before]
   expect(headers.cookie).toBeUndefined()
@@ -130,12 +134,12 @@ test('2: a newer release shows the bar above the session bar; one cookie-less re
 })
 
 test('3: Download opens the release page; the renderer cannot choose the URL', async () => {
-  release.set({ tag: 'v0.2.0' })
+  release.set({ tag: `v${NEWER}` })
   const c = (ctx = await launch())
   await expect(bar(c)).toBeVisible()
   const opened = await stubOpenExternal(c.app)
   try {
-    const tagUrl = `${RELEASES_PAGE_URL}/tag/v0.2.0`
+    const tagUrl = `${RELEASES_PAGE_URL}/tag/v${NEWER}`
     await c.page.click('[data-testid="update-download"]')
     await expect.poll(opened).toEqual([tagUrl])
     await expect(bar(c)).toBeVisible() // Download does not dismiss
@@ -143,7 +147,7 @@ test('3: Download opens the release page; the renderer cannot choose the URL', a
     await c.page.evaluate(() => (window.api.update.openRelease as unknown as (u: string) => Promise<void>)('https://evil.example'))
     await expect.poll(opened).toEqual([tagUrl, tagUrl])
     // An html_url outside the releases page falls back to the releases page
-    release.set({ tag: 'v0.2.0', htmlUrl: 'https://evil.example/x' })
+    release.set({ tag: `v${NEWER}`, htmlUrl: 'https://evil.example/x' })
     await c.page.evaluate(() => window.api.update.checkNow())
     await c.page.click('[data-testid="update-download"]')
     await expect.poll(opened).toEqual([tagUrl, tagUrl, RELEASES_PAGE_URL])
@@ -153,12 +157,12 @@ test('3: Download opens the release page; the renderer cannot choose the URL', a
 })
 
 test('4: Later is remembered for that version across relaunches; a newer one shows again', async () => {
-  release.set({ tag: 'v0.2.0' })
+  release.set({ tag: `v${NEWER}` })
   let c = (ctx = await launch())
   await expect(bar(c)).toBeVisible()
   await c.page.click('[data-testid="update-later"]')
   await expect(bar(c)).toHaveCount(0)
-  expect(await setting(c, UPDATE_SETTING_KEYS.dismissedVersion)).toBe('0.2.0')
+  expect(await setting(c, UPDATE_SETTING_KEYS.dismissedVersion)).toBe(NEWER)
 
   const hits = release.hits.length
   c = await reopen(c)
@@ -167,10 +171,10 @@ test('4: Later is remembered for that version across relaunches; a newer one sho
   await expect(bar(c)).toHaveCount(0)
 
   await ageLastCheck(c)
-  release.set({ tag: 'v0.3.0' })
+  release.set({ tag: `v${NEWEST}` })
   c = await reopen(c)
   await expect(bar(c)).toBeVisible()
-  await expect(bar(c)).toHaveAttribute('data-version', '0.3.0')
+  await expect(bar(c)).toHaveAttribute('data-version', NEWEST)
   expect(release.hits.length).toBe(hits + 1)
 })
 
@@ -199,16 +203,16 @@ test('6: Check now reports up to date, then a new version with a Download button
   await expect(c.page.getByTestId('update-check-result')).toHaveText('')
   await c.page.click('[data-testid="update-check-now"]')
   await expect(c.page.getByTestId('update-check-result')).toHaveText("You're up to date.")
-  release.set({ tag: 'v0.2.0' })
+  release.set({ tag: `v${NEWER}` })
   await c.page.click('[data-testid="update-check-now"]')
-  await expect(c.page.getByTestId('update-check-result')).toContainText('SessionForge 0.2.0 is available.')
+  await expect(c.page.getByTestId('update-check-result')).toContainText(`SessionForge ${NEWER} is available.`)
   await expect(c.page.getByTestId('update-check-download')).toBeVisible()
   expect(release.hits.length).toBe(before + 3)
   await capture(c.app, 'update-settings-check-now')
 })
 
 test('7: with the switch off SessionForge sends no request; turning it on checks again', async () => {
-  release.set({ tag: 'v0.2.0' })
+  release.set({ tag: `v${NEWER}` })
   let c = (ctx = await launch())
   await expect(bar(c)).toBeVisible()
   await openGeneral(c)
@@ -271,12 +275,12 @@ test('8: failures are silent (no bar, no toast) and only logged', async () => {
 })
 
 test('9: the bar waits until the first-run tour ends', async () => {
-  release.set({ tag: 'v0.2.0' })
+  release.set({ tag: `v${NEWER}` })
   const before = release.hits.length
   const c = (ctx = await launch({ SESSIONFORGE_TEST_TOUR: '1' }))
   await expect(c.page.getByTestId('tour-card')).toBeVisible()
   await waitHits(before + 1)
-  await expect.poll(() => c.page.evaluate(() => window.api.update.getState().then((s) => s.notice?.version))).toBe('0.2.0')
+  await expect.poll(() => c.page.evaluate(() => window.api.update.getState().then((s) => s.notice?.version))).toBe(NEWER)
   await c.page.waitForTimeout(500)
   await expect(bar(c)).toHaveCount(0)
   await c.page.getByTestId('tour-skip').click()

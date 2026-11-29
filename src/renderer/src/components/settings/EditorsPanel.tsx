@@ -12,7 +12,7 @@ const VERIFY: Record<EditorId, ReactNode> = {
   cursor: (
     <>
       Quit Cursor and start it from a shell that has <code className="font-mono">SESSIONFORGE_TOKEN</code>. In Cursor Settings → MCP,
-      sessionforge should list 17 tools.
+      sessionforge should list 20 tools.
     </>
   ),
   codex: (

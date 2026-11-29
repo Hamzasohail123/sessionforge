@@ -6,12 +6,12 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Tools reference · SessionForge docs</title>
-<meta name="description" content="All 17 SessionForge MCP tools, from list_sessions to set_layout, with the access level each one needs and a one-line description of what it does.">
+<meta name="description" content="All 20 SessionForge MCP tools, from list_sessions to export_playwright_test, with the access level each one needs and a one-line description of what it does.">
 <link rel="canonical" href="https://hamzasohail123.github.io/sessionforge/docs/mcp-tools/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SessionForge">
 <meta property="og:title" content="Tools reference · SessionForge docs">
-<meta property="og:description" content="All 17 SessionForge MCP tools, from list_sessions to set_layout, with the access level each one needs and a one-line description of what it does.">
+<meta property="og:description" content="All 20 SessionForge MCP tools, from list_sessions to export_playwright_test, with the access level each one needs and a one-line description of what it does.">
 <meta property="og:url" content="https://hamzasohail123.github.io/sessionforge/docs/mcp-tools/">
 <meta property="og:image" content="https://hamzasohail123.github.io/sessionforge/og.png">
 <meta property="og:image:width" content="1200">
@@ -19,7 +19,7 @@
 <meta property="og:image:alt" content="SessionForge icon with the text: Every role. One window.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Tools reference · SessionForge docs">
-<meta name="twitter:description" content="All 17 SessionForge MCP tools, from list_sessions to set_layout, with the access level each one needs and a one-line description of what it does.">
+<meta name="twitter:description" content="All 20 SessionForge MCP tools, from list_sessions to export_playwright_test, with the access level each one needs and a one-line description of what it does.">
 <meta name="twitter:image" content="https://hamzasohail123.github.io/sessionforge/og.png">
 <!-- partial:head -->
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
@@ -64,7 +64,7 @@
     {
       "@type": "TechArticle",
       "headline": "Tools reference",
-      "description": "All 17 SessionForge MCP tools, from list_sessions to set_layout, with the access level each one needs and a one-line description of what it does.",
+      "description": "All 20 SessionForge MCP tools, from list_sessions to export_playwright_test, with the access level each one needs and a one-line description of what it does.",
       "about": {
         "@type": "SoftwareApplication",
         "name": "SessionForge"
@@ -119,7 +119,7 @@
     <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="../../">Home</a></li><li><a href="../../docs/">Docs</a></li><li>MCP Server / Agent Bridge</li><li aria-current="page">Tools reference</li></ol></nav>
     <article class="docs-article">
       <h1>Tools reference</h1>
-      <p class="lead">The MCP server has 17 tools. Read tools never change a page; Control tools act in the session.</p>
+      <p class="lead">The MCP server has 20 tools. Read tools never change a page; Control tools act in the session.</p>
 <div class="table-wrap" tabindex="0" role="region" aria-label="MCP tools"><table>
 <thead><tr><th scope="col">Tool</th><th scope="col">Access</th><th scope="col">What it does</th></tr></thead>
 <tbody>
@@ -134,13 +134,19 @@
 <tr><td><code>select</code></td><td>Control</td><td>Choose options of a <code>&lt;select&gt;</code> by value or label.</td></tr>
 <tr><td><code>press</code></td><td>Control</td><td>Press one key, optionally with modifiers.</td></tr>
 <tr><td><code>wait_for</code></td><td>Read</td><td>Wait for text, a selector, a URL or network idle.</td></tr>
+<tr><td><code>assert</code></td><td>Read</td><td>Check one condition (text, URL, title or element state) and get PASS or FAIL with a screenshot. Results go to the Test report.</td></tr>
 <tr><td><code>screenshot</code></td><td>Read</td><td>PNG of a session tab, or of all panes. For visual checks.</td></tr>
 <tr><td><code>console_logs</code></td><td>Read</td><td>Console messages of a session tab since the bridge was enabled.</td></tr>
 <tr><td><code>network_log</code></td><td>Read</td><td>Requests of a session tab with status and timing; secret headers redacted.</td></tr>
 <tr><td><code>send_request_as</code></td><td>Read for GET, HEAD, OPTIONS; Control for others</td><td>Send one HTTP request as several sessions and compare the answers.</td></tr>
 <tr><td><code>get_layout</code></td><td>Read</td><td>The split layout: mode, active pane, what each pane shows.</td></tr>
 <tr><td><code>set_layout</code></td><td>Control</td><td>Change the layout mode, which session each pane shows, and the focused pane.</td></tr>
+<tr><td><code>export_storage_state</code></td><td>Control</td><td>Save a session's login as a Playwright storageState file. You confirm and pick the file; the agent gets only the path and counts. Never for production.</td></tr>
+<tr><td><code>export_playwright_test</code></td><td>Read</td><td>Turn the recorded steps (open, click, type, assert…) into a Playwright <code>.spec.ts</code> and return its text. Writes no file.</td></tr>
 </tbody></table></div>
+<h2 id="exported-playwright-specs">Exported Playwright specs<a class="anchor" href="#exported-playwright-specs" aria-label="Link to this section">#</a></h2>
+<p>The spec from <code>export_playwright_test</code> loads one storageState file per session from <code>playwright/.auth/</code>; its header lists the file names. Passwords and other secrets typed during the run become environment variables, never literals. Pages on the recorded app origin are opened with relative paths, and the origin comes from <code>BASE_URL</code> if set, else <code>use.baseURL</code> in <code>playwright.config.ts</code>, else the address the agent used. A login file only works on the host it was exported from, so for another host export the logins from sessions signed in on that host, and keep <code>playwright/.auth/</code> out of git.</p>
+<div class="code"><span class="code-lang">sh</span><button class="copy" type="button" data-copy="code-mcp-tools-1"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><span class="copy-label">Copy</span></button><span class="copy-status visually-hidden" aria-live="polite"></span><pre tabindex="0"><code id="code-mcp-tools-1">BASE_URL=https://staging.example.com npx playwright test</code></pre></div>
 <h2 id="a-typical-flow">A typical flow<a class="anchor" href="#a-typical-flow" aria-label="Link to this section">#</a></h2>
 <ol>
 <li><code>list_sessions</code> → see <code>Admin</code> and <code>Customer</code> and your access to each.</li>
@@ -154,7 +160,7 @@
     <p class="docs-edit"><a href="https://github.com/Hamzasohail123/sessionforge/edit/main/site/tools/docs-src/mcp-tools.html">Edit this page on GitHub</a></p>
     <nav class="docs-pager" aria-label="Previous and next page"><a class="prev" href="../../docs/approvals/"><span>Previous</span>Approvals in your editor</a><a class="next" href="../../docs/mcp-security/"><span>Next</span>Security model</a></nav>
   </main>
-  <aside class="docs-toc" aria-label="On this page"><p class="docs-group-title">On this page</p><ul><li class="toc-2"><a href="#a-typical-flow">A typical flow</a></li></ul></aside>
+  <aside class="docs-toc" aria-label="On this page"><p class="docs-group-title">On this page</p><ul><li class="toc-2"><a href="#exported-playwright-specs">Exported Playwright specs</a></li><li class="toc-2"><a href="#a-typical-flow">A typical flow</a></li></ul></aside>
 </div>
 
 <!-- partial:footer -->

@@ -54,6 +54,11 @@ export function SessionBar() {
             <div
               key={session.id}
               data-testid={`sessionbar-item-${session.id}`}
+              // Native menu from main: it draws above the page views
+              onContextMenu={(e) => {
+                e.preventDefault()
+                callMain(window.api.session.showMenu(session.id))
+              }}
               className={cn(
                 'group relative flex items-center rounded-md border-b-2 transition-colors',
                 active

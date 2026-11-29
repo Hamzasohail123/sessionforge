@@ -58,7 +58,8 @@ const SameSiteIn = z.string().transform((v, ctx): SameSite => {
   return out
 })
 
-const CookieIn = z.object({
+/** One cookie as StorageStateSchema accepts it (also used per cookie by the Playwright export). */
+export const CookieIn = z.object({
   name: z.string().min(1).max(4096),
   value: z.string().max(4096),
   domain: z.string().min(1).max(253),

@@ -17,6 +17,7 @@ import { resolveTestGoogleOrigins } from './google-signin/match'
 import { openInBrowser } from './google-signin/launch'
 import { registerSignInIpc } from './google-signin/ipc'
 import { RecentlyClosed } from './recently-closed'
+import { ExportService } from './save-dialog'
 // Real file path: resources/** is asarUnpacked in packaged builds
 import icon from '../../resources/icon.png?asset&asarUnpack'
 
@@ -83,7 +84,9 @@ if (envOk) app.whenReady().then(() => {
   // Initialize managers
   const sessionManager = SessionManager.getInstance()
   const windowManager = WindowManager.getInstance()
-  initializeIPC()
+  // Owns every export dialog and file write; the window getter is lazy (the window comes later)
+  const exportService = new ExportService({ window: () => mainWindow, settings: DatabaseManager.getInstance() })
+  initializeIPC(exportService)
 
   // "Sign in with Chrome": watches navigations from the first view on; production matching is
   // exactly https://accounts.google.com (the test origin needs SESSIONFORGE_E2E=1)
@@ -107,7 +110,8 @@ if (envOk) app.whenReady().then(() => {
     sessionManager,
     db: DatabaseManager.getInstance(),
     importPort: resolveImportPort(process.env.SESSIONFORGE_IMPORT_PORT),
-    googleSignIn: signIn
+    googleSignIn: signIn,
+    exports: exportService
   })
   windowManager.setPopupGuard((sid, tabId, url) => agentBridge.shouldBlockPopup(sid, tabId, url))
   agentBridge.installHooks()
@@ -178,7 +182,8 @@ if (envOk) app.whenReady().then(() => {
       window: mainWindow,
       agentBridge,
       googleSignIn: signIn,
-      updates
+      updates,
+      exportService
     }
   }
 

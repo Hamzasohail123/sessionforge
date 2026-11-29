@@ -480,6 +480,8 @@ td { color: var(--fg-muted); }
 }
 @media (max-width: 767px) { .panel { padding: var(--s-4); } }
 .panel > .frame { max-width: 100%; }
+/* A code block in a panel fills it and scrolls inside, instead of widening the column */
+.panel > .code, .panel > .code-caption { justify-self: stretch; min-width: 0; margin-bottom: 0; }
 .panel > figcaption { margin: 0; text-align: center; max-width: 44ch; }
 .prose .panel { margin: var(--s-6) 0 var(--s-2); }
 .prose .panel > .frame { margin: 0; }

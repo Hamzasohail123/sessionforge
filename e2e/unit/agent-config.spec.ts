@@ -1,5 +1,10 @@
 import { test, expect } from '@playwright/test'
-import { DEFAULT_MCP_PORT, resolveMcpPort } from '../../src/main/agent/config'
+import { DEFAULT_MCP_PORT, SERVER_INSTRUCTIONS, resolveMcpPort } from '../../src/main/agent/config'
+test('SERVER_INSTRUCTIONS stays short and asks for assert', () => {
+  // Budget added with the launch build (design §1.3): clients show or inject this text on every session
+  expect(SERVER_INSTRUCTIONS.length).toBeLessThan(600)
+  expect(SERVER_INSTRUCTIONS).toContain('Before saying a UI change works, check it with assert in every relevant session.')
+})
 
 test('resolveMcpPort: valid values', () => {
   expect(resolveMcpPort(undefined)).toBe(DEFAULT_MCP_PORT)

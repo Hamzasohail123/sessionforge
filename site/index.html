@@ -6,12 +6,12 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>SessionForge: every role, one window, for your coding agent</title>
-<meta name="description" content="Free, open-source desktop browser that keeps each logged-in user in its own session, side by side, and lets Cursor, Codex and Claude Code test every role.">
+<meta name="description" content="Free, open-source browser that logs your coding agent in as every role, checks each one with PASS/FAIL screenshots and hands you a Playwright test.">
 <link rel="canonical" href="https://hamzasohail123.github.io/sessionforge/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SessionForge">
 <meta property="og:title" content="SessionForge: every role, one window, for your coding agent">
-<meta property="og:description" content="Free, open-source desktop browser that keeps each logged-in user in its own session, side by side, and lets Cursor, Codex and Claude Code test every role.">
+<meta property="og:description" content="Free, open-source browser that logs your coding agent in as every role, checks each one with PASS/FAIL screenshots and hands you a Playwright test.">
 <meta property="og:url" content="https://hamzasohail123.github.io/sessionforge/">
 <meta property="og:image" content="https://hamzasohail123.github.io/sessionforge/og.png">
 <meta property="og:image:width" content="1200">
@@ -19,7 +19,7 @@
 <meta property="og:image:alt" content="SessionForge icon with the text: Every role. One window.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="SessionForge: every role, one window, for your coding agent">
-<meta name="twitter:description" content="Free, open-source desktop browser that keeps each logged-in user in its own session, side by side, and lets Cursor, Codex and Claude Code test every role.">
+<meta name="twitter:description" content="Free, open-source browser that logs your coding agent in as every role, checks each one with PASS/FAIL screenshots and hands you a Playwright test.">
 <meta name="twitter:image" content="https://hamzasohail123.github.io/sessionforge/og.png">
 <!-- partial:head -->
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
@@ -38,7 +38,7 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "SessionForge",
-  "description": "Free, open-source desktop browser that keeps each logged-in user in its own isolated session, shows them side by side, and lets Cursor, Codex and Claude Code test every role through a local MCP server.",
+  "description": "Free, open-source desktop browser that keeps each logged-in user in its own isolated session, lets Cursor, Codex and Claude Code check every role through a local MCP server, and hands the run off as a Playwright test.",
   "operatingSystem": "macOS, Windows, Linux",
   "applicationCategory": "DeveloperApplication",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
@@ -127,7 +127,7 @@
       "name": "Does SessionForge replace Playwright?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "No. SessionForge is for exploring and checking roles with real logins, by you and your agent. Playwright runs repeatable suites in CI. Exporting a session for Playwright is planned, not shipped."
+        "text": "No. SessionForge is for exploring and checking roles with real logins, by you and your agent. Playwright runs repeatable suites in CI. SessionForge hands off to it: it exports each login as a storageState file and turns an agent run into a spec you run with npx playwright test."
       }
     },
     {
@@ -184,8 +184,9 @@
     <div class="container hero-inner">
       <div class="hero-copy">
         <span class="eyebrow pill">Free · Open source · macOS, Windows, Linux</span>
-        <h1 id="hero-title">Your app's users, ready for your coding agent.</h1>
-        <p class="lead"><strong>SessionForge is a free, open-source desktop browser that keeps each logged-in user in its own isolated session, shows them side by side, and lets Cursor, Codex and Claude Code test every role through a local MCP server.</strong></p>
+        <h1 id="hero-title">Your coding agent, logged in as every role, and it hands you a Playwright test.</h1>
+        <p class="lead"><strong>SessionForge is a free, open-source desktop browser that keeps each logged-in user in its own isolated session. Cursor, Codex and Claude Code use those sessions through a local MCP server, check every role with <code>assert</code> (PASS or FAIL with a screenshot), and hand you a Playwright spec that reuses the same logins.</strong></p>
+        <p class="cta-note"><a href="#playwright">New in v0.2.0: the Playwright hand-off</a></p>
         <div class="cta-row">
           <a class="btn btn-primary" href="https://github.com/Hamzasohail123/sessionforge/releases/latest">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>
@@ -245,6 +246,38 @@
     </div>
   </section>
 
+  <section class="section" id="playwright" aria-labelledby="playwright-title">
+    <div class="container feature-row reveal">
+      <div>
+        <span class="eyebrow">Playwright hand-off · new in v0.2.0</span>
+        <h2 id="playwright-title">Checked as every role, handed off as a Playwright test.</h2>
+        <ul>
+          <li>Export each login as a Playwright storageState file: Settings → Sessions → <strong>Export for Playwright…</strong> Never for production sessions, and keep <code>playwright/.auth/</code> out of git.</li>
+          <li><code>assert</code> gives PASS or FAIL with a screenshot per role. The Test report lists every result and exports to CSV with the screenshots.</li>
+          <li><code>export_playwright_test</code>, or the Playwright test card in Activity, turns the agent run into a <code>.spec.ts</code> you run with <code>npx playwright test</code>.</li>
+          <li>Pages open with relative paths, so <code>BASE_URL=https://staging.example.com npx playwright test</code> runs the same spec in CI or on staging, with logins exported from that host.</li>
+        </ul>
+        <p><a href="https://github.com/Hamzasohail123/sessionforge/tree/main/examples/rbac-demo">Try it on examples/rbac-demo</a></p>
+      </div>
+      <div class="panel">
+        <p class="code-caption">Part of a spec SessionForge generated from an agent run on examples/rbac-demo.</p>
+        <div class="code"><pre tabindex="0"><code>const RECORDED_BASE_URL = "http://127.0.0.1:4100"
+test.use({ baseURL: async ({ baseURL }, use) =&gt; use(process.env["BASE_URL"] || baseURL || RECORDED_BASE_URL) })
+
+test("Billing is admin-only", async ({ browser, baseURL }) =&gt; {
+  const admin = await browser.newContext({ baseURL, storageState: "playwright/.auth/admin.json" })
+  const adminPage = await admin.newPage()
+  await adminPage.goto("/admin/billing")
+  const customer = await browser.newContext({ baseURL, storageState: "playwright/.auth/customer.json" })
+  const customerPage = await customer.newPage()
+  await customerPage.goto("/admin/billing")
+  await expect(adminPage.locator("body")).toContainText("INV-1001", { useInnerText: true })
+  await expect(customerPage.locator("body")).toContainText("Forbidden", { useInnerText: true })
+  …</code></pre></div>
+      </div>
+    </div>
+  </section>
+
   <section class="section" id="production" aria-labelledby="production-title">
     <div class="container feature-row reveal">
       <div>
@@ -289,13 +322,13 @@
     <div class="container">
       <div class="section-head reveal">
         <span class="eyebrow">How it works</span>
-        <h2 id="how-title">Four steps from login to agent test.</h2>
+        <h2 id="how-title">Four steps from login to Playwright test.</h2>
       </div>
       <ol class="steps reveal">
         <li><span class="num">01</span><h3>Create a session per role</h3><p>Name it, pick a colour and an environment, and log in once.</p></li>
         <li><span class="num">02</span><h3>Or send your Chrome login</h3><p>Click SessionForge Import, then Send to SessionForge.</p></li>
         <li><span class="num">03</span><h3>Put them side by side</h3><p>Columns, rows or a 2x2 grid with the layout buttons.</p></li>
-        <li><span class="num">04</span><h3>Let your agent test every role</h3><p>Turn on the MCP server and add it to your editor. Stop any time.</p></li>
+        <li><span class="num">04</span><h3>Let your agent test every role</h3><p>Turn on the MCP server. The agent checks each role with <code>assert</code> and hands you a Playwright spec. Stop any time.</p></li>
       </ol>
     </div>
   </section>
@@ -467,7 +500,7 @@ bearer_token_env_var = "SESSIONFORGE_TOKEN"</code></pre>
         </details>
         <details class="faq-item">
           <summary>Does SessionForge replace Playwright?</summary>
-          <div class="faq-a"><p>No. SessionForge is for exploring and checking roles with real logins, by you and your agent. Playwright runs repeatable suites in CI. Exporting a session for Playwright is planned, not shipped.</p></div>
+          <div class="faq-a"><p>No. SessionForge is for exploring and checking roles with real logins, by you and your agent. Playwright runs repeatable suites in CI. SessionForge hands off to it: it exports each login as a storageState file and turns an agent run into a spec you run with <code>npx playwright test</code>.</p></div>
         </details>
         <details class="faq-item">
           <summary>Does it support Firefox or Safari?</summary>

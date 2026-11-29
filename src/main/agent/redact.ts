@@ -146,6 +146,15 @@ export function redactArgs(tool: string, args: Record<string, unknown>, opts: { 
   }
   // Masked unless the target is known not to be a password field (a call can fail before the check)
   if (tool === 'type' && typeof a.text === 'string' && opts.isPassword !== false) a.text = '•••'
+  if (
+    tool === 'assert' &&
+    a.element &&
+    typeof a.element === 'object' &&
+    typeof (a.element as Record<string, unknown>).value_equals === 'string' &&
+    opts.isPassword !== false
+  ) {
+    a.element = { ...(a.element as object), value_equals: '•••' }
+  }
   if (tool === 'send_request_as') {
     const headers = a.headers as Record<string, string> | undefined
     if (headers && typeof headers === 'object') a.headers = redactHeaders(headers)

@@ -1,4 +1,4 @@
-import { app, ipcMain, BrowserWindow, dialog, shell } from 'electron'
+import { app, ipcMain, BrowserWindow, Menu, dialog, shell } from 'electron'
 import { z } from 'zod'
 import { existsSync } from 'fs'
 import { basename, join } from 'path'
@@ -18,7 +18,10 @@ import {
   type UpdateState
 } from './types'
 import type { UpdateChecker } from './updates'
-import { writeFile, readFile } from 'fs/promises'
+import { readFile } from 'fs/promises'
+import type { ExportService } from './save-dialog'
+import { runStorageExport } from './storage-export'
+import type { ExportOutcome } from './agent/types'
 import { formatZodIssues, isOpenableUrl, resolveImportPort, StorageStateSchema } from './import-payload'
 import { prepareExtensionFolder } from './extension-copy'
 import { CHROME_EXTENSION_STORE_URL, RELEASES_PAGE_URL, SESSION_NAME_MAX } from './constants'
@@ -63,7 +66,7 @@ const Coord = z.number().finite().min(0).max(100000)
 const PaneRectSchema = z.object({ paneId: PaneIdSchema, x: Coord, y: Coord, width: Coord, height: Coord })
 const PaneRectsSchema = z.array(PaneRectSchema).max(4)
 
-export function initializeIPC(): void {
+export function initializeIPC(exportService: ExportService): void {
   const sessionManager = SessionManager.getInstance()
   const windowManager = WindowManager.getInstance()
   const recentlyClosed = RecentlyClosed.getInstance()
@@ -181,26 +184,39 @@ export function initializeIPC(): void {
     return windowManager.getTabState(Id.parse(tabId))
   })
 
-  // Playwright Export/Import
-  ipcMain.handle('playwright:export', async (event, id: unknown) => {
-    const sessionId = Id.parse(id)
-    const storageState = await sessionManager.exportToPlaywright(sessionId)
-    const window = BrowserWindow.fromWebContents(event.sender)
-    
-    if (!window) throw new Error('Window not found')
-
-    const { filePath } = await dialog.showSaveDialog(window, {
-      title: 'Export Playwright Storage State',
-      defaultPath: `${sessionId}-storageState.json`,
-      filters: [{ name: 'JSON', extensions: ['json'] }]
-    })
-
-    if (filePath) {
-      await writeFile(filePath, JSON.stringify(storageState, null, 2))
-      return { success: true, path: filePath }
+  // Playwright Export/Import. The export goes through ExportService (confirm + Save dialog, 0600 write).
+  const exportDeps = { sessions: sessionManager, wm: windowManager, exports: exportService }
+  const exportForUi = async (sessionId: string): Promise<ExportOutcome> => {
+    const o = await runStorageExport(exportDeps, sessionId, { kind: 'ui' })
+    if (!o.saved) return o
+    return {
+      saved: true,
+      path: o.path,
+      cookies: o.cookies,
+      origins: o.origins,
+      skippedOrigins: o.skippedOrigins.limit + o.skippedOrigins.failed
     }
+  }
+  ipcMain.handle('playwright:export', async (_, id: unknown) => exportForUi(Id.parse(id)))
 
-    return { success: false }
+  // Session-bar right-click: a native menu, so it draws above the page views
+  ipcMain.handle('session:showMenu', async (event, id: unknown) => {
+    const session = sessionManager.getSession(Id.parse(id))
+    if (!session) {
+      console.warn('[session] showMenu for an unknown session')
+      return
+    }
+    const production = session.env === 'production'
+    const menu = Menu.buildFromTemplate([
+      {
+        label: production ? 'Export for Playwright… (not for production sessions)' : 'Export for Playwright…',
+        enabled: !production,
+        click: () => {
+          exportForUi(session.id).catch((e: Error) => console.error('[export] failed:', e.message))
+        }
+      }
+    ])
+    menu.popup({ window: BrowserWindow.fromWebContents(event.sender) ?? undefined })
   })
 
   ipcMain.handle('playwright:import', async (event) => {

@@ -10,6 +10,7 @@ import type { DatabaseManager } from '../../src/main/database'
 import type { StorageStateSchema } from '../../src/main/import-payload'
 import type { AgentBridge } from '../../src/main/agent/mcp-server'
 import type { UpdateChecker } from '../../src/main/updates'
+import type { ExportService } from '../../src/main/save-dialog'
 
 export const projectRoot = resolve(__dirname, '..', '..')
 
@@ -22,6 +23,7 @@ export interface SfGlobal {
   window: BrowserWindow
   agentBridge: AgentBridge
   updates: UpdateChecker
+  exportService: ExportService
 }
 
 export interface AppCtx {
@@ -224,6 +226,38 @@ export async function openMenuAt(
     },
     { tabId, selector, prepare }
   )
+}
+
+/**
+ * Right-click a session in the session bar the way the renderer does (window.api.session.showMenu)
+ * and return the recorded native menu items. Menu.prototype.popup is patched as in openMenuAt.
+ */
+export async function openSessionMenu(
+  app: ElectronApplication,
+  page: Page,
+  sessionId: string
+): Promise<Array<{ label: string; enabled: boolean }>> {
+  await wm(app, (_sf, _a, { Menu }) => {
+    const g = globalThis as unknown as { __menuPatched?: boolean; __lastMenu: Electron.Menu | null }
+    if (!g.__menuPatched) {
+      Menu.prototype.popup = function (this: Electron.Menu) {
+        g.__lastMenu = this
+      }
+      g.__menuPatched = true
+    }
+    g.__lastMenu = null
+  })
+  await page.evaluate((id) => window.api.session.showMenu(id), sessionId)
+  const items = await waitFor(
+    () =>
+      wm(app, () => {
+        const menu = (globalThis as unknown as { __lastMenu: Electron.Menu | null }).__lastMenu
+        return menu ? menu.items.filter((i) => i.label).map((i) => ({ label: i.label, enabled: i.enabled })) : null
+      }),
+    3_000,
+    'session menu'
+  )
+  return items
 }
 
 /** Click an item of the last recorded context menu by label prefix. */

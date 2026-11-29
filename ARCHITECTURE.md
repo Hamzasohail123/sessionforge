@@ -221,20 +221,39 @@ Cursor / Codex → http://127.0.0.1:34568/mcp (Bearer token), or node <path>/ses
 
 Off by default; turned on in Settings → Agent Bridge. Code in `src/main/agent/`.
 
+Playwright hand-off modules (v0.2.0):
+
+- **Export service** (`src/main/save-dialog.ts`, pure helpers in `save-dialog-core.ts`): the only module
+  that writes exported files. It shows the confirm box and the native Save dialog, allows one dialog at a
+  time, and writes atomically with mode 0600. No tool takes a path; agent-triggered exports go through it.
+- **Storage export** (`src/main/storage-state.ts` pure, `src/main/storage-export.ts`): builds a Playwright
+  storageState from the session's cookies plus the localStorage of its open tabs (read in an isolated world
+  after the user picked the path). Production sessions are refused. `export_storage_state` returns only the
+  path and counts.
+- **Test report** (`src/main/agent/test-report.ts`, pure): the `assert` results in memory (500 rows,
+  screenshot budget), redacted, with CSV export plus a screenshots folder through the export service.
+- **Run recorder** (`src/main/agent/run-recorder.ts`, `record-commit.ts`): each tool call records its steps
+  into a per-call buffer that the runner commits only after the call succeeded. Up to 300 steps in memory;
+  cleared when the bridge stops or the activity is cleared, and per session when it becomes Hidden.
+- **Spec generator** (`src/main/agent/spec-export.ts`, pure): turns recorded steps into a `.spec.ts` with
+  one storageState per session, Playwright locators (role, label, text, test id, CSS) chosen to be
+  strict-mode safe, and page strings only inside literals. Typed secrets become environment variables.
+  The most-used origin among the gotos becomes `RECORDED_BASE_URL`; `test.use({ baseURL })` resolves it as
+  `BASE_URL`, then `use.baseURL`, then the recorded origin, and pages on it are opened with relative paths.
+  `export_playwright_test` returns the text; the Playwright test card saves it through the export service.
+
+`e2e/unit/agent-no-fs.spec.ts` checks that the agent modules and the export builders import no `fs` or
+`child_process`.
 ### Exporting for Playwright
-
 ```
-No UI button yet; the main-process API exists (playwright:export IPC)
-  → Renderer: window.api.playwright.export(sessionId)
-  → Main: SessionManager.exportToPlaywright()
-    → Get Electron session from partition
-    → Read all cookies: electronSession.cookies.get({})
-    → Format as Playwright storageState JSON
-    → Show save dialog
-    → Write file
-  → Main: Return success
+Settings → Sessions → Export for Playwright…, the session bar's right-click menu, or the export_storage_state tool
+  → Main: runStorageExport() refuses production sessions
+  → Main: ExportService shows the confirm box (Cancel by default), then the Save dialog
+  → Main: reads cookies (electronSession.cookies.get) and the localStorage of the session's open tabs
+  → Main: SessionManager.exportToPlaywright() formats the storageState JSON
+  → Main: ExportService writes the file (0600, atomic)
+  → Renderer: toast with the cookie and origin counts and the path; the agent gets the path and counts only
 ```
-
 ## Security Model
 
 ### Threat Model

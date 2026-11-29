@@ -56,6 +56,50 @@ export interface AgentActivityEntry {
   durationMs: number
 }
 
+/** playwright:export (Settings → Sessions, session-bar menu): path and counts only, never values. */
+export type ExportOutcome =
+  | { saved: true; path: string; cookies: number; origins: number; skippedOrigins: number }
+  | { saved: false; reason: 'cancelled' | 'busy' | 'production' | 'unknown_session' }
+
+/** One assert result in the test report (strings redacted, no PNG data). */
+export interface TestReportRow {
+  id: number
+  at: number
+  caseName: string
+  sessionId: string
+  sessionName: string
+  check: string
+  expected: string
+  actual: string
+  result: 'pass' | 'fail'
+  url: string
+  hasScreenshot: boolean
+}
+
+/** Counts since the last clear, report-wide and per session. */
+export interface TestReportSummary {
+  passed: number
+  failed: number
+  sessions: Array<{ sessionId: string; name: string; passed: number; failed: number }>
+}
+
+/** agent:report event: after every add (row set) and every clear or session drop (row null). */
+export interface AgentReportEvent {
+  summary: TestReportSummary
+  row: TestReportRow | null
+}
+
+/** agent:report:exportCsv: path and counts only. */
+export type ReportExportOutcome =
+  | { saved: true; path: string; rows: number; screenshots: number }
+  | { saved: false; reason: 'cancelled' | 'busy' | 'empty' }
+
+/** agent:recorder:summary and the agent:recorder event: recorded steps per visible session. */
+export type RecorderSummary = Array<{ sessionId: string; sessionName: string; steps: number }>
+/** agent:recorder:exportSpec: the path and the login files the spec needs. */
+export type SpecExportOutcome =
+  | { saved: true; path: string; loginFiles: string[] }
+  | { saved: false; reason: 'cancelled' | 'busy' | 'empty' }
 export interface AgentPresenceEvent {
   tabId: string
   sessionId: string

@@ -19,7 +19,13 @@ export interface Rgb {
 export async function capture(app: ElectronApplication, name: string): Promise<string> {
   const dataUrl = await wm(app, async (sf, _arg: undefined, { BrowserWindow }) => {
     const win = sf.window
-    const shellImg = await win.webContents.capturePage()
+    // Right after a window resize capturePage can return an empty image (an empty data: URL fails to load)
+    let shellImg = await win.webContents.capturePage()
+    for (let i = 0; i < 20 && shellImg.isEmpty(); i++) {
+      await new Promise((r) => setTimeout(r, 100))
+      shellImg = await win.webContents.capturePage()
+    }
+    if (shellImg.isEmpty()) throw new Error('capture: the window capture stayed empty')
     const shell = shellImg.toPNG().toString('base64')
     const scale = shellImg.getSize().width / win.getContentBounds().width
     const views: Array<{ x: number; y: number; width: number; height: number; png: string }> = []
@@ -27,6 +33,7 @@ export async function capture(app: ElectronApplication, name: string): Promise<s
       if (!v.getVisible() || !('webContents' in v)) continue
       const wc = (v as Electron.WebContentsView).webContents
       const img = await wc.capturePage()
+      if (img.isEmpty()) continue // a view with nothing painted yet adds nothing to the picture
       views.push({ ...v.getBounds(), png: img.toPNG().toString('base64') })
     }
     const scratch = new BrowserWindow({ show: false, width: 200, height: 200 })

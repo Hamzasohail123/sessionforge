@@ -8,8 +8,11 @@ import type {
   AgentSessionGrant,
   EditorApprovalInfo,
   EditorId,
+  RecorderSummary,
   Snippet,
-  SnippetKind
+  SnippetKind,
+  TestReportRow,
+  TestReportSummary
 } from '../../../../main/agent/types'
 import { toast } from '../ui/use-toast'
 export const GRANT_LABELS: Record<AgentGrant, string> = {
@@ -56,6 +59,16 @@ export function useSnippets() {
 }
 export function useActivity() {
   return useQuery<AgentActivityEntry[]>({ queryKey: ['agent-activity'], queryFn: () => window.api.agent.getActivity() })
+}
+export interface ReportData {
+  summary: TestReportSummary
+  rows: TestReportRow[]
+}
+export function useReport() {
+  return useQuery<ReportData>({ queryKey: ['agent-report'], queryFn: () => window.api.agent.report.list() })
+}
+export function useRecorder() {
+  return useQuery<RecorderSummary>({ queryKey: ['agent-recorder'], queryFn: () => window.api.agent.recorder.summary() })
 }
 export function useApprovals() {
   return useQuery<EditorApprovalInfo[]>({ queryKey: ['agent-approvals'], queryFn: () => window.api.agent.getApprovals() })

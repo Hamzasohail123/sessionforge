@@ -47,10 +47,15 @@ function App() {
       // "Sign in with Chrome" cannot tell whether the cookies are signed in, so the text stays neutral
       toast({ title: kind === 'signin' ? `Login sent from Chrome: ${name}` : `Imported ${name}` })
     })
+    // Playwright login export (Settings, session-bar menu or an agent): say where the file went
+    const offExported = window.api.playwright.onExported(({ cookies, origins, path }) => {
+      toast({ title: `Saved ${cookies} cookies and ${origins} origins to ${path}` })
+    })
     return () => {
       offLayout()
       offTabs()
       offImported()
+      offExported()
     }
   }, [queryClient, setLayout])
 

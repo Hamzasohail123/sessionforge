@@ -8,6 +8,7 @@ import type {
   LayoutState,
   PaneId,
   PaneRect,
+  PlaywrightExportedEvent,
   ReopenResult,
   Session,
   SessionImportedEvent,
@@ -25,14 +26,21 @@ import type {
   AgentBridgeStatus,
   AgentGrant,
   AgentPresenceEvent,
+  AgentReportEvent,
   AgentSessionGrant,
   ApprovalApplyInput,
   ApprovalApplyResult,
   ApprovalPick,
   ApprovalPreview,
   EditorApprovalInfo,
+  ExportOutcome,
+  RecorderSummary,
+  ReportExportOutcome,
+  SpecExportOutcome,
   Snippet,
-  SnippetKind
+  SnippetKind,
+  TestReportRow,
+  TestReportSummary
 } from '../main/agent/types'
 import type { SignInBannerState, SignInStateEvent } from '../main/google-signin/types'
 
@@ -57,7 +65,9 @@ const api = {
     /** Delete permanently: cookies and storage are removed */
     delete: (id: string): Promise<boolean> => ipcRenderer.invoke('session:delete', id),
     /** A Chrome-extension import created a session and opened it in a pane */
-    onImported: (callback: (data: SessionImportedEvent) => void) => subscribe('session:imported', callback)
+    onImported: (callback: (data: SessionImportedEvent) => void) => subscribe('session:imported', callback),
+    /** Session-bar right-click: main pops a native menu (Export for Playwright…) at the cursor */
+    showMenu: (id: string): Promise<void> => ipcRenderer.invoke('session:showMenu', id)
   },
 
   // Recently closed tabs and sessions (Cmd/Ctrl+Shift+T); null when nothing can be reopened
@@ -125,7 +135,22 @@ const api = {
     copySnippet: (input: { kind: SnippetKind; inlineToken: boolean }): Promise<void> =>
       ipcRenderer.invoke('agent:copySnippet', input),
     getActivity: (): Promise<AgentActivityEntry[]> => ipcRenderer.invoke('agent:getActivity'),
+    /** Clears the activity log and the test report */
     clearActivity: (): Promise<void> => ipcRenderer.invoke('agent:clearActivity'),
+    // Test report of assert results; the CSV path is picked in a Save dialog in main
+    report: {
+      list: (): Promise<{ summary: TestReportSummary; rows: TestReportRow[] }> => ipcRenderer.invoke('agent:report:list'),
+      clear: (): Promise<void> => ipcRenderer.invoke('agent:report:clear'),
+      exportCsv: (): Promise<ReportExportOutcome> => ipcRenderer.invoke('agent:report:exportCsv')
+    },
+    onReport: (callback: (data: AgentReportEvent) => void) => subscribe('agent:report', callback),
+    // Recorded agent steps → Playwright spec; the file path is picked in a Save dialog in main
+    recorder: {
+      summary: (): Promise<RecorderSummary> => ipcRenderer.invoke('agent:recorder:summary'),
+      exportSpec: (input: { sessionIds: string[] }): Promise<SpecExportOutcome> =>
+        ipcRenderer.invoke('agent:recorder:exportSpec', input)
+    },
+    onRecorder: (callback: (data: RecorderSummary) => void) => subscribe('agent:recorder', callback),
     // Editor approval presets: only ids (and the previewed hash) cross; main picks the file and validates
     getApprovals: (): Promise<EditorApprovalInfo[]> => ipcRenderer.invoke('agent:getApprovals'),
     previewApproval: (input: ApprovalPick): Promise<ApprovalPreview> => ipcRenderer.invoke('agent:previewApproval', input),
@@ -180,8 +205,11 @@ const api = {
   },
   // Playwright
   playwright: {
-    export: (sessionId: string) => ipcRenderer.invoke('playwright:export', sessionId),
-    import: () => ipcRenderer.invoke('playwright:import')
+    /** Confirm + Save dialog in main; the result holds the chosen path and counts only */
+    export: (sessionId: string): Promise<ExportOutcome> => ipcRenderer.invoke('playwright:export', sessionId),
+    import: () => ipcRenderer.invoke('playwright:import'),
+    /** A login file was saved (from any entry point, the agent included) */
+    onExported: (callback: (data: PlaywrightExportedEvent) => void) => subscribe('playwright:exported', callback)
   }
 }
 

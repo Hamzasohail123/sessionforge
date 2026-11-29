@@ -1,5 +1,6 @@
 // Playwright login export, pure parts (design §2.5, impl-plan findings 4 and 10).
 import { test, expect } from '@playwright/test'
+import { join } from 'node:path'
 import type { Cookie } from 'electron'
 import {
   EXPORT_LIMITS,
@@ -224,11 +225,14 @@ test.describe('confirmLoop (finding 10)', () => {
 })
 
 test('startDirFor uses Playwright folders only when they exist', () => {
+  // Built with path.join so the test matches the platform's separator (backslashes on Windows)
   const has = (set: string[]) => (d: string) => set.includes(d)
-  expect(startDirFor('auth', '/w', has(['/w/playwright/.auth']))).toBe('/w/playwright/.auth')
+  const auth = join('/w', 'playwright', '.auth')
+  const tests = join('/w', 'tests')
+  expect(startDirFor('auth', '/w', has([auth]))).toBe(auth)
   expect(startDirFor('auth', '/w', has([]))).toBe('/w')
-  expect(startDirFor('spec', '/w', has(['/w/tests']))).toBe('/w/tests')
-  expect(startDirFor('report', '/w', has(['/w/tests', '/w/playwright/.auth']))).toBe('/w')
+  expect(startDirFor('spec', '/w', has([tests]))).toBe(tests)
+  expect(startDirFor('report', '/w', has([tests, auth]))).toBe('/w')
 })
 
 test('safeFileName keeps the name only', () => {

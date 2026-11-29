@@ -45,11 +45,14 @@ function unknownTools(md: string): string[] {
   return toolMentions(md).filter((n) => !TOOL_NAMES.includes(n))
 }
 
+/** A text file with LF line endings (Windows checkouts get CRLF). */
+const readText = (file: string): string => readFileSync(file, 'utf8').replace(/\r\n/g, '\n')
 /** The fenced markdown block that follows a heading. */
 function blockAfter(md: string, heading: string): string {
   const at = md.indexOf(heading)
   expect(at, heading).toBeGreaterThanOrEqual(0)
-  const m = /```markdown\n([\s\S]*?)```/.exec(md.slice(at))
+  // \r?\n: Windows checkouts get CRLF line endings
+  const m = /```markdown\r?\n([\s\S]*?)```/.exec(md.slice(at))
   expect(m, `code block after ${heading}`).not.toBeNull()
   return m![1]
 }
@@ -65,7 +68,7 @@ function rulesOnly(block: string): string {
 }
 
 test('every tool named in docs/agents/sessionforge.md exists', () => {
-  const md = readFileSync(AGENT_DOC, 'utf8')
+  const md = readText(AGENT_DOC)
   expect(toolMentions(md).length).toBeGreaterThan(5)
   expect(unknownTools(md)).toEqual([])
   // The new rules name the three launch tools in call positions
@@ -81,7 +84,7 @@ test('sanity: a misspelled tool in a call position fails; argument names are not
 })
 
 test('the Cursor rule and the AGENTS.md block have the same rules', () => {
-  const md = readFileSync(AGENT_DOC, 'utf8')
+  const md = readText(AGENT_DOC)
   const cursor = blockAfter(md, '## Copy-paste: Cursor rule')
   const agents = blockAfter(md, '## Copy-paste: AGENTS.md section')
   expect(cursor.startsWith('---\n')).toBe(true)
@@ -90,7 +93,7 @@ test('the Cursor rule and the AGENTS.md block have the same rules', () => {
 })
 
 test('the README Tools table lists exactly the shipped tools', () => {
-  const names = toolTableNames(readFileSync(join(ROOT, 'README.md'), 'utf8'))
+  const names = toolTableNames(readText(join(ROOT, 'README.md')))
   expect([...names].sort()).toEqual([...TOOL_NAMES].sort())
 })
 

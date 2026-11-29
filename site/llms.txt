@@ -7,7 +7,8 @@
 - Each session has its own cookies, storage and cache. Split view shows up to four sessions in one window.
 - The SessionForge Import Chrome extension copies a logged-in Chrome tab into a new session.
 - MCP server (Agent Bridge) at http://127.0.0.1:34568/mcp, plus a stdio bridge. Off by default, 127.0.0.1 only, bearer token, per-session Hidden/Read/Control access, production sessions read-only for agents unless confirmed, Stop button and activity log. 20 tools: list_sessions, open, navigate, back, reload, snapshot, click, type, select, press, wait_for, assert, screenshot, console_logs, network_log, send_request_as, get_layout, set_layout, export_storage_state, export_playwright_test.
-- Not supported: Google sign-in inside the app (use Sign in with Chrome), arbitrary JavaScript, file uploads and downloads for agents, Firefox or WebKit, running tests in CI. Exporting sessions to Playwright is planned, not shipped.
+- Not supported: Google sign-in inside the app (use Sign in with Chrome), arbitrary JavaScript, file uploads and downloads for agents, Firefox or WebKit, running tests in CI (hand the run to Playwright for that).
+- Playwright hand-off (v0.2.0): export each login as a Playwright storageState file, assert gives PASS/FAIL with screenshots and a Test report exported as CSV, and export_playwright_test turns an agent run into a .spec.ts that reads BASE_URL. Sample app: examples/rbac-demo.
 
 ## Docs
 

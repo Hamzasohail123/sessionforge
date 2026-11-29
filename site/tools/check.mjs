@@ -162,7 +162,12 @@ for (const file of htmlPages()) {
   const text = visibleText(html)
   if (text.includes('\u2014')) fail(name, 'em dash in visible text')
   for (const w of BANNED) if (new RegExp(`\\b${w}`, 'i').test(text)) fail(name, `banned word "${w}"`)
-  if (/\b(export to playwright|storageState export)\b/i.test(text) && !/planned/i.test(text)) fail(name, 'mentions Playwright export without "planned"')
+  // The Playwright hand-off shipped in v0.2.0: no sentence may call it planned or unreleased
+  for (const sentence of text.split(/(?<=[.!?])\s+/)) {
+    if (/export|storageState/i.test(sentence) && /playwright|storageState/i.test(sentence) && /\b(planned|not shipped|not in any release)\b/i.test(sentence)) {
+      fail(name, `calls the Playwright export unreleased: "${sentence.slice(0, 120)}"`)
+    }
+  }
 }
 
 // Snippets must match the README byte for byte

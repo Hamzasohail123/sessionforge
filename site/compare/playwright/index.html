@@ -121,13 +121,13 @@
       </ol>
       <p>SessionForge's own end-to-end tests are written with Playwright.</p>
 
-      <h2>Export to Playwright <span class="tag">Planned</span></h2>
-      <p>These are on the roadmap under <a href="https://github.com/Hamzasohail123/sessionforge/blob/main/ROADMAP.md#later-evaluating">Later (evaluating)</a>. They are not in any release yet, and the roadmap is a plan, not a promise.</p>
+      <h2>Hand-off to Playwright (v0.2.0)</h2>
       <ul>
-        <li>Export a session as a Playwright <code>storageState</code> file, so a spec starts logged in as that role.</li>
-        <li>Turn what you or your agent did in a pane into a Playwright spec.</li>
-        <li>Playwright codegen launched inside a logged-in session.</li>
+        <li>Export a session as a Playwright <code>storageState</code> file (Settings → Sessions → Export for Playwright…), so a spec starts logged in as that role.</li>
+        <li>Turn what your agent did in the sessions, including its <code>assert</code> checks, into a Playwright spec with <code>export_playwright_test</code> or the Playwright test card.</li>
+        <li>The spec opens pages with relative paths, so <code>BASE_URL=https://staging.example.com npx playwright test</code> runs it in CI or on staging, with logins exported from that host.</li>
       </ul>
+      <p>Still on the roadmap: Playwright codegen launched inside a logged-in session, under <a href="https://github.com/Hamzasohail123/sessionforge/blob/main/ROADMAP.md#later-evaluating">Later (evaluating)</a>. The roadmap is a plan, not a promise.</p>
       <div class="note">
         <p><strong>About storageState files.</strong> They contain live cookies and tokens. Add them to <code>.gitignore</code> and never export production logins.</p>
       </div>

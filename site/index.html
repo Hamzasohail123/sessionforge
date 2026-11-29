@@ -252,7 +252,7 @@
         <span class="eyebrow">Playwright hand-off · new in v0.2.0</span>
         <h2 id="playwright-title">Checked as every role, handed off as a Playwright test.</h2>
         <ul>
-          <li>Export each login as a Playwright storageState file: Settings → Sessions → Export for Playwright…. Never for production sessions, and keep <code>playwright/.auth/</code> out of git.</li>
+          <li>Export each login as a Playwright storageState file: Settings → Sessions → <strong>Export for Playwright…</strong> Never for production sessions, and keep <code>playwright/.auth/</code> out of git.</li>
           <li><code>assert</code> gives PASS or FAIL with a screenshot per role. The Test report lists every result and exports to CSV with the screenshots.</li>
           <li><code>export_playwright_test</code>, or the Playwright test card in Activity, turns the agent run into a <code>.spec.ts</code> you run with <code>npx playwright test</code>.</li>
           <li>Pages open with relative paths, so <code>BASE_URL=https://staging.example.com npx playwright test</code> runs the same spec in CI or on staging, with logins exported from that host.</li>

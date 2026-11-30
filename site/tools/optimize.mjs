@@ -5,6 +5,7 @@
 // Prints each file's pixel size and its natural CSS size (2x pixels / 2) for the HTML width/height.
 // Usage: node site/tools/optimize.mjs (sharp from /tmp/sessionforge-site-tools, see encode-video.mjs)
 //   --handoff: only the Playwright hand-off images (capture.spec.ts "handoff"); the other shots stay as they are
+//   --handoff-tight: only the homepage's tighter hand-off crops, cut from the committed handoff webps
 import { createRequire } from 'node:module'
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -44,8 +45,34 @@ async function handoff() {
     const buf = await sharp(join(RAW, `${c.source}.png`)).extract(region).removeAlpha().toBuffer()
     await write(name, buf, region.width, region.height, name !== 'handoff-activity-modal')
   }
+  await handoffTight()
 }
 
+// Tighter crops of the lossless 2x report card and sessions modal for the homepage, where both sit side by
+// side: whole, they would be shown at under 70% and 50% of their size and the app text would be too small.
+// Boxes in CSS px of those images. Cut from the committed webps, so this runs without the raw captures.
+async function handoffTight() {
+  const s = 2
+  const TIGHT = [
+    // The totals (1 passed, 1 failed and per role) and the results table, without the title and buttons
+    { name: 'handoff-report-rows', source: 'handoff-report-card', box: { x: 12, y: 90, width: 746, height: 212 } },
+    // The three session rows up to the Export for Playwright… buttons (Prod Admin's greyed out)
+    { name: 'handoff-sessions-list', source: 'handoff-sessions-modal', box: { x: 298, y: 203, width: 490, height: 185 } }
+  ]
+  for (const c of TIGHT) {
+    const b = c.box
+    const region = { left: b.x * s, top: b.y * s, width: b.width * s, height: b.height * s }
+    const buf = await sharp(join(OUT, `${c.source}.webp`)).extract(region).removeAlpha().toBuffer()
+    await srgb(sharp(buf)).webp({ lossless: true, effort: 6 }).toFile(join(OUT, `${c.name}.webp`))
+    await srgb(sharp(buf).resize({ width: b.width, kernel: 'lanczos3' })).webp({ lossless: true, effort: 6 }).toFile(join(OUT, `${c.name}-1x.webp`))
+    console.log(`${c.name}.webp\t${region.width}x${region.height}\tCSS ${b.width}x${b.height}\t${kb(`${c.name}.webp`)} + ${kb(`${c.name}-1x.webp`)}`)
+  }
+}
+
+if (process.argv.includes('--handoff-tight')) {
+  await handoffTight()
+  process.exit(0)
+}
 if (handoffOnly) {
   for (const f of readdirSync(OUT)) if (f.startsWith('handoff-')) rmSync(join(OUT, f))
   await handoff()

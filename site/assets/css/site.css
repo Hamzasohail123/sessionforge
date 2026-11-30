@@ -496,6 +496,11 @@ td { color: var(--fg-muted); }
 }
 @media (min-width: 900px) and (max-width: 1023px) { .shot-row:has(> :nth-child(3)) { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
   .shot-row:has(> :nth-child(3)) > .panel { grid-row: auto; grid-template-rows: 1fr auto; } }
+/* Two shots of different widths: columns in proportion to the images plus panel padding (746 + 64, 490 + 64 CSS px) so both scale alike
+   and the app text stays legible; below 1200 px one captioned panel per row */
+@media (min-width: 900px) and (max-width: 1199px) { .shot-row-fit { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .shot-row-fit > .panel { grid-row: auto; grid-template-rows: 1fr auto; } }
+@media (min-width: 1200px) { .shot-row-fit { grid-template-columns: minmax(0, 810fr) minmax(0, 554fr); grid-auto-flow: column; } }
 .ext-cta { margin-top: var(--s-6); }
 .feature-row .cta-row { margin-top: var(--s-5); }
 @media (min-width: 900px) { .steps:has(li:nth-child(4)) { grid-template-columns: repeat(4, 1fr); } }

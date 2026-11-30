@@ -614,7 +614,6 @@ h2:hover .anchor, h3:hover .anchor, .anchor:focus-visible { opacity: 1; }
 .check-list strong { color: var(--fg); font-weight: 600; }
 .cards + p { margin-top: var(--s-5); }
 
-/* Logo: the pixel-snapped mark, integer size, centred with the wordmark */
+/* Logo: the app icon (site/tools/build-brand.mjs), integer size, centred with the wordmark */
 .brand { gap: 10px; font-size: 1.0625rem; font-weight: 600; line-height: 28px; }
 .logo-mark { width: 28px; height: 28px; flex: none; display: block; border-radius: 0; }
-:root[data-theme="light"] .logo-mark rect { stroke: rgb(0 0 0 / 0.08); }

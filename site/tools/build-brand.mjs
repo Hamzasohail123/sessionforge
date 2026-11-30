@@ -1,4 +1,4 @@
-// Favicons, app icons, og.png and the web manifest for the website, from the same master icon and
+// Logo, favicons, app icons, og.png and the web manifest for the website, from the same master icon and
 // Chromium pipeline as resources/branding/generate-icons.mjs.
 // Usage: node site/tools/build-brand.mjs
 import { existsSync } from 'node:fs'
@@ -47,18 +47,19 @@ try {
   await write('icon-192.png', await render(192))
   await write('icon-512.png', await render(512))
   await write('apple-touch-icon.png', await render(180))
-  // Favicons come from the simplified, pixel-snapped mark (site/favicon.svg), not the detailed icon
-  const svg = await readFile(join(SITE, 'favicon.svg'), 'utf8')
-  const fav = async (size) => {
-    const p = await browser.newPage({ viewport: { width: size, height: size }, deviceScaleFactor: 1 })
-    await p.setContent(`<!doctype html><style>html,body{margin:0;background:transparent}svg{display:block;width:${size}px;height:${size}px}</style>${svg}`)
-    const png = await p.screenshot({ type: 'png', omitBackground: true })
-    await p.close()
-    return png
-  }
-  const f16 = await fav(16)
-  const f32 = await fav(32)
-  const f48 = await fav(48)
+  // Header and footer logo (.logo-mark, 28 CSS px) at 1x, 2x and 3x: the app icon itself
+  for (const scale of [1, 2, 3]) await write(`assets/brand/logo-${28 * scale}.png`, await render(28 * scale))
+  // Favicons are the app icon too, rendered at each size like build/icons/NxN.png. favicon.svg wraps
+  // the 64 px render (the size of the app's own renderer favicon), so the SVG favicon is the same artwork.
+  const f16 = await render(16)
+  const f32 = await render(32)
+  const f48 = await render(48)
+  await write(
+    'favicon.svg',
+    Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><image width="64" height="64" href="data:image/png;base64,${(await render(64)).toString('base64')}"/></svg>\n`
+    )
+  )
   await write('favicon-16.png', f16)
   await write('favicon-32.png', f32)
   await write('favicon.ico', ico([{ size: 16, png: f16 }, { size: 32, png: f32 }, { size: 48, png: f48 }]))

@@ -1,0 +1,73 @@
+name: Bug report
+description: Something in SessionForge, the MCP server or the extension doesn't work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. A security problem? Please don't file it here; see SECURITY.md (Report a vulnerability).
+        The app won't install or open? Use the "Install problem" form instead.
+  - type: input
+    id: version
+    attributes:
+      label: SessionForge version
+      description: Settings → About, or `list_sessions` → `sessionforge_version`
+      placeholder: "0.2.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Windows
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version
+      placeholder: "macOS 15.1, Windows 11 24H2, Ubuntu 24.04"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install type
+      options:
+        - dmg
+        - exe
+        - deb
+        - AppImage
+        - From source
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create two sessions, Admin and Customer
+        2. Ask the agent to ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual result
+      placeholder: "Expected: ... Actual: ..."
+  - type: input
+    id: client
+    attributes:
+      label: Editor and MCP client
+      description: Only if the bug involves the MCP server / Agent Bridge
+      placeholder: "Cursor 1.x, HTTP; Claude Code 2.x, stdio bridge"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Terminal output (run from source or start the app from a terminal) or the tool result text.
+        Remove tokens, cookies, passwords and private URLs before you paste.
+      render: text

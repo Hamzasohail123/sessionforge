@@ -1,0 +1,50 @@
+name: Install problem
+description: A prebuilt download won't install or open
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The builds are not notarized or code-signed yet, so macOS and Windows warn on the first open. The
+        [README workarounds](https://github.com/Hamzasohail123/sessionforge#prebuilt-downloads) cover macOS
+        "can't be opened", Windows SmartScreen and the Linux AppImage sandbox. Please try them first.
+  - type: dropdown
+    id: problem
+    attributes:
+      label: Problem
+      options:
+        - macOS says the app "can't be opened" or "is damaged"
+        - Windows SmartScreen blocks the installer
+        - Linux sandbox or AppImage error
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: SessionForge version
+      placeholder: "0.2.1"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and version
+      placeholder: "macOS 15.1 (Apple Silicon), Windows 11 24H2, Ubuntu 24.04"
+    validations:
+      required: true
+  - type: input
+    id: file
+    attributes:
+      label: File you downloaded
+      placeholder: "SessionForge-0.2.1-mac-arm64.dmg"
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Exact error text
+      description: Copy the message, or attach a screenshot. Say which workaround you tried.
+      render: text
+    validations:
+      required: true

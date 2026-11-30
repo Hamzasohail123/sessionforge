@@ -284,3 +284,28 @@ test('finding 3: a click on a page with 20 000+ elements stays fast and still ex
   const r = await ok('export_playwright_test', { sessions: ['Alice'], last_steps: 1 })
   expect(unwrapUntrusted(r.text)).toContain('locator("#target")')
 })
+
+test('parallel calls: a slow assert in one session keeps its place before a later click in another', async () => {
+  await ok('open', { session: 'Alice', url: `${server.base}/team` })
+  const snap = (await ok('snapshot', { session: 'Alice' })).text
+  // "Later" appears 1 s after this load, so Bob's assert below waits about a second
+  await ok('open', { session: 'Bob', url: `${server.base}/checks` })
+  let bobDone = false
+  const bobAssert = call(client, 'assert', { session: 'Bob', name: 'late text', screenshot: false, text_visible: 'Later' }).then((r) => {
+    bobDone = true
+    return r
+  })
+  await new Promise((r) => setTimeout(r, 150))
+  await ok('click', { session: 'Alice', ref: refOf(snap, 'Save') })
+  // The click started after the assert and finished first: the case that used to export out of order
+  expect(bobDone).toBe(false)
+  const b = await bobAssert
+  expect(b.json?.result, b.text).toBe('pass')
+  const r = await ok('export_playwright_test', { last_steps: 2 })
+  const lines = unwrapUntrusted(r.text).replace(/\r\n/g, '\n').split('\n')
+  const bobLine = lines.findIndex((l) => l.includes('bobPage') && l.includes('toContainText("Later"'))
+  const aliceLine = lines.findIndex((l) => l.includes('alicePage') && l.includes('.click()'))
+  expect(bobLine, lines.join('\n')).toBeGreaterThan(-1)
+  expect(aliceLine, lines.join('\n')).toBeGreaterThan(-1)
+  expect(bobLine).toBeLessThan(aliceLine)
+})

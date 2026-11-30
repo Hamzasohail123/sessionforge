@@ -659,6 +659,8 @@ export class AgentBridge {
   // ---------------------------------------------------------------- tool runner (§7.3)
 
   private async runTool(def: ToolDef, rawArgs: Record<string, unknown>, signal: AbortSignal, client: string): Promise<CallToolResult> {
+    // Steps are ordered by when their call started, so parallel calls export in the order they were made
+    const callSeq = this.recorder.reserve()
     const started = Date.now()
     let prep: Prep | null = null
     let release: (() => void) | null = null
@@ -706,7 +708,7 @@ export class AgentBridge {
       })
       // A session hidden or removed during the call keeps nothing in the recorder
       const visible = steps.filter((st) => this.policy.isVisible(st.sessionId))
-      if (commitIfOk(visible, controller.signal.aborted ? 'aborted' : 'ok', (c) => this.recorder.commit(c)) > 0) {
+      if (commitIfOk(visible, controller.signal.aborted ? 'aborted' : 'ok', (c) => this.recorder.commit(c, callSeq)) > 0) {
         this.broadcastRecorder()
       }
       this.logActivity(def.name, rawArgs, prep, client, 'ok', undefined, started, isPassword)

@@ -1293,7 +1293,7 @@ export function buildTools(): ToolDef[] {
     def({
       name: 'export_playwright_test',
       description:
-        "Turn your recorded steps (open, click, type, assert…) into a Playwright .spec.ts and return its text. Save it in the project's tests folder yourself. Logins come from storageState files the user exports. Needs read access.",
+        "Turn your recorded steps (open, click, type, assert…) into a Playwright .spec.ts and return its text. Save it in the project's tests folder yourself. Logins come from storageState files the user exports. Needs read access. Beta: review its locators and step order.",
       shape: {
         sessions: z.array(SessionArg).min(1).max(8).optional().describe('Default: every session with recorded steps'),
         last_steps: z.number().int().min(1).max(300).optional().describe('Only the newest n steps'),

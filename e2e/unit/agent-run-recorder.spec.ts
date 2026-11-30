@@ -26,6 +26,29 @@ test('commit numbers steps; the 300 cap drops the oldest', () => {
   expect(small.steps().map((s) => s.at)).toEqual([2, 3, 4])
 })
 
+test('steps follow call-start tickets, whatever order the calls commit in; the cap drops the earliest tickets', () => {
+  const r = new RunRecorder()
+  const [t1, t2, t3] = [r.reserve(), r.reserve(), r.reserve()]
+  r.commit([step('a', 3)], t3)
+  r.commit([step('b', 1), step('b', 2)], t1)
+  r.commit([step('a', 9)], t2)
+  expect(r.steps().map((s) => s.at)).toEqual([1, 2, 9, 3])
+  expect(r.steps().map((s) => s.callSeq)).toEqual([t1, t1, t2, t3])
+  // seq is still commit order
+  expect(r.steps().map((s) => s.seq)).toEqual([2, 3, 4, 1])
+  // A commit without a ticket takes the next one
+  r.commit([step('a', 10)])
+  expect(r.steps().at(-1)?.callSeq).toBe(t3 + 1)
+
+  const small = new RunRecorder(2)
+  const [s1, s2, s3] = [small.reserve(), small.reserve(), small.reserve()]
+  small.commit([step('a', 3)], s3)
+  small.commit([step('a', 2)], s2)
+  small.commit([step('a', 1)], s1)
+  expect(small.steps().map((s) => s.at)).toEqual([2, 3])
+  expect(small.droppedOldest).toBe(true)
+})
+
 test('lastSteps keeps the newest after the session filter', () => {
   const r = new RunRecorder()
   r.commit([step('a', 1), step('b', 2), step('a', 3), step('b', 4), step('a', 5)])

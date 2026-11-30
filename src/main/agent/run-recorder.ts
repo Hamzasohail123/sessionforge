@@ -5,7 +5,10 @@ import type { LocatorDescriptor } from './page-scripts'
 export type StepKind = 'open' | 'navigate' | 'back' | 'reload' | 'click' | 'type' | 'select' | 'press' | 'wait_for' | 'assert'
 
 export interface RecordedStep {
+  /** Commit order */
   seq: number
+  /** Ticket the call took when it started (reserve()); steps are kept in this order */
+  callSeq: number
   at: number
   sessionId: string
   sessionName: string
@@ -43,7 +46,7 @@ export interface RecordedStep {
   }
 }
 
-export type RecordedStepInput = Omit<RecordedStep, 'seq'>
+export type RecordedStepInput = Omit<RecordedStep, 'seq' | 'callSeq'>
 
 export interface RecorderSummaryEntry {
   sessionId: string
@@ -54,13 +57,23 @@ export interface RecorderSummaryEntry {
 export class RunRecorder {
   private list: RecordedStep[] = []
   private nextSeq = 1
+  private nextCall = 1
   private droppedCount = 0
 
   constructor(private readonly max = 300) {}
 
-  /** Oldest steps are dropped beyond max. */
-  commit(steps: RecordedStepInput[]): void {
-    for (const s of steps) this.list.push({ ...s, seq: this.nextSeq++ })
+  /**
+   * A ticket for a call that is starting. Parallel calls finish in any order, so steps are ordered by
+   * the ticket of their call, not by when they were committed. Never reset, like seq.
+   */
+  reserve(): number {
+    return this.nextCall++
+  }
+
+  /** Kept in call-start order (stable within a call); the earliest-started steps are dropped beyond max. */
+  commit(steps: RecordedStepInput[], callSeq = this.reserve()): void {
+    for (const s of steps) this.list.push({ ...s, callSeq, seq: this.nextSeq++ })
+    this.list.sort((a, b) => a.callSeq - b.callSeq)
     const over = this.list.length - this.max
     if (over > 0) {
       this.list.splice(0, over)
@@ -68,7 +81,7 @@ export class RunRecorder {
     }
   }
 
-  /** In seq order; lastSteps keeps the newest n after the session filter. */
+  /** In call-start order; lastSteps keeps the newest n after the session filter. */
   steps(filter: { sessionIds?: Set<string>; lastSteps?: number } = {}): RecordedStep[] {
     let out = filter.sessionIds ? this.list.filter((s) => filter.sessionIds!.has(s.sessionId)) : [...this.list]
     if (filter.lastSteps !== undefined) out = out.slice(Math.max(0, out.length - filter.lastSteps))

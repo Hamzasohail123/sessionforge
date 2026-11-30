@@ -127,6 +127,9 @@ function parseUrl(u: string): URL | null {
   }
 }
 
+/** The order the agent made the calls in (call start), then commit order within a call. */
+const byRecordedOrder = (a: RecordedStep, b: RecordedStep) => a.callSeq - b.callSeq || a.seq - b.seq
+
 /** The URL the spec will goto for this step, if any (same rules as the emitters in buildSpec). */
 function gotoTarget(st: RecordedStep, firstOnTab: boolean): string | undefined {
   if (st.kind === 'open' || st.kind === 'navigate') return st.url ?? st.pageUrl
@@ -138,7 +141,7 @@ function gotoTarget(st: RecordedStep, firstOnTab: boolean): string | undefined {
 function gotoOrigins(steps: RecordedStep[]): Map<string, number> {
   const counts = new Map<string, number>()
   const seen = new Set<string>()
-  for (const st of [...steps].sort((a, b) => a.seq - b.seq)) {
+  for (const st of [...steps].sort(byRecordedOrder)) {
     const first = !seen.has(st.tabId)
     seen.add(st.tabId)
     const u = gotoTarget(st, first)
@@ -191,7 +194,7 @@ interface SessionInfo {
 }
 
 export function buildSpec(input: BuildSpecInput): BuiltSpec {
-  const steps = [...input.steps].sort((a, b) => a.seq - b.seq)
+  const steps = [...input.steps].sort(byRecordedOrder)
   const known = new Map(input.sessions.map((s) => [s.id, s]))
 
   // Sessions in first-use order, with de-duplicated slugs, files and identifiers

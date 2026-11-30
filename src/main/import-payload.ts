@@ -2,7 +2,7 @@
 // the import server, the window manager and unit specs.
 import { z } from 'zod'
 import type { CookiesSetDetails } from 'electron'
-import { SESSION_NAME_MAX } from './constants'
+import { uniqueSessionName } from './session-names'
 
 export const isHttpUrl = (u: string): boolean => {
   try {
@@ -161,23 +161,12 @@ export function toElectronCookie(c: CookieInput, nowSec: number): CookiesSetDeta
   }
 }
 
-/**
- * sessionName, else the page's hostname; " 2" … " 99" when taken, then a timestamp suffix. The base
- * is cut so the name with its suffix fits SESSION_NAME_MAX, the limit rename checks.
- */
+/** sessionName, else the page's hostname, made unique by uniqueSessionName (" 2" … " 99", then a timestamp). */
 export function deriveSessionName(
   payload: Pick<ImportPayload, 'sessionName' | 'metadata'>,
   existingNames: Set<string>
 ): string {
-  const base = payload.sessionName ?? new URL(payload.metadata.url).hostname
-  const fit = (suffix: string) => `${base.slice(0, SESSION_NAME_MAX - suffix.length).trimEnd()}${suffix}`
-  const name = fit('')
-  if (!existingNames.has(name)) return name
-  for (let i = 2; i <= 99; i++) {
-    const numbered = fit(` ${i}`)
-    if (!existingNames.has(numbered)) return numbered
-  }
-  return fit(` ${Date.now()}`)
+  return uniqueSessionName(payload.sessionName ?? new URL(payload.metadata.url).hostname, existingNames)
 }
 
 /** The first colour no session uses yet, cycling through the palette when all are used. */

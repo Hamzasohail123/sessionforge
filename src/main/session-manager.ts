@@ -8,6 +8,7 @@ import { app } from 'electron'
 import { getChromeUserAgent } from './user-agent'
 import { toElectronCookie, type CookieInput, type StorageStateInput } from './import-payload'
 import { buildStorageState, type BuiltStorageState } from './storage-state'
+import { planNameMigration, sameName, uniqueSessionName } from './session-names'
 
 export interface CookieImportCounts {
   imported: number
@@ -44,6 +45,18 @@ export class SessionManager {
     const sessions = this.db.getAllSessions()
     sessions.forEach((s) => this.sessions.set(s.id, s))
     this.closed = new Set(this.db.getClosedSessionIds())
+    // Names are unique since 0.2.1; older databases can hold duplicates. Later ones get " 2", ids stay.
+    const renames = planNameMigration(sessions)
+    for (const { id, name } of renames) {
+      this.db.updateSession(id, { name })
+      this.sessions.set(id, { ...this.sessions.get(id)!, name })
+    }
+    if (renames.length > 0) console.log(`[session] renamed ${renames.length} duplicate session names`)
+  }
+
+  /** Names of every stored session, closed ones included, so reopening one never gives a duplicate */
+  private takenNames(): string[] {
+    return Array.from(this.sessions.values(), (s) => s.name)
   }
 
   createSession(input: CreateSessionInput): Session {
@@ -53,7 +66,7 @@ export class SessionManager {
     const newSession: Session = {
       id,
       partition,
-      name: input.name,
+      name: uniqueSessionName(input.name, this.takenNames()),
       color: input.color,
       icon: input.icon,
       env: input.env,
@@ -109,9 +122,15 @@ export class SessionManager {
     const existing = this.getSession(input.id)
     if (!existing) return undefined
 
+    const name = input.name?.trim()
+    if (name !== undefined) {
+      const other = Array.from(this.sessions.values()).find((s) => s.id !== input.id && sameName(s.name, name))
+      if (other) throw new Error(`A session named "${other.name}" already exists. Choose a different name.`)
+    }
+
     const updated: Session = {
       ...existing,
-      name: input.name ?? existing.name,
+      name: name ?? existing.name,
       color: input.color ?? existing.color,
       icon: input.icon ?? existing.icon,
       urlGuards: input.urlGuards ?? existing.urlGuards,

@@ -118,6 +118,7 @@ On a new install (no sessions yet), SessionForge opens a short tour of split vie
 - **Reopen**: `Cmd/Ctrl+Shift+T` also reopens tabs closed with `×` or `Cmd/Ctrl+W`, newest first. SessionForge keeps your last 10 closed sessions and your last 25 closed tabs. Closing an 11th session deletes the oldest closed session for good, including its logins; closing tabs never deletes a closed session.
 - **Delete permanently** (in the close confirmation) removes the session's cookies and storage. It can't be reopened.
 - A session's environment can't be changed after it is created.
+- Session names are unique, ignoring case: a new session with a taken name gets " 2", and renaming to a taken name is refused.
 
 ### Split View
 

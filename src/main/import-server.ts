@@ -294,7 +294,7 @@ export class ImportServer {
     }
     this.windowManager.bringToFront()
     const paneId = this.windowManager.getLayoutState().panes.find((p) => p.tabId === tab.id)?.paneId ?? null
-    this.windowManager.notifyImported({ sessionId: session.id, tabId: tab.id, paneId, name })
+    this.windowManager.notifyImported({ sessionId: session.id, tabId: tab.id, paneId, name: session.name })
     console.log('[import] imported session', session.id, `(${cookies.imported} cookies, ${seed.length} origins)`)
     return { sessionId: session.id, tabId: tab.id, paneId, cookies, localStorageOrigins: seed.length }
   }

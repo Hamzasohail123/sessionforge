@@ -137,6 +137,21 @@ test('F2: enable via the UI, connect, list tools and sessions', async () => {
   expect(await wm(ctx.app, (sf, id) => sf.agentBridge.hubSubscriberCountForTest(id), alice.id)).toBe(1)
 })
 
+test('F2b: a name two sessions share is an error that lists both ids', async () => {
+  // Writes the name in memory on purpose, bypassing the uniqueness check, as a duplicate from an
+  // older database or a race would look to the bridge
+  await wm(ctx.app, (sf, id) => void (sf.sessionManager.getSession(id)!.name = 'Alice'), bob.id)
+  try {
+    const r = await call(client, 'snapshot', { session: 'alice' })
+    expect(r.isError, r.text).toBe(true)
+    expect(r.text).toContain('ambiguous_session')
+    expect(r.text).toContain(alice.id)
+    expect(r.text).toContain(bob.id)
+  } finally {
+    await wm(ctx.app, (sf, id) => void (sf.sessionManager.getSession(id)!.name = 'Bob'), bob.id)
+  }
+})
+
 test('F3: open, snapshot, click a React, a shadow-DOM and an iframe button', async () => {
   await setGrant(ctx, alice.id, 'control')
   const before = server.hits.filter((h) => h.path === '/api/clicked').length

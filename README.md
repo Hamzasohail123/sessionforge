@@ -17,7 +17,7 @@ SessionForge is the logged-in browser for coding agents. Sign in as Admin, Custo
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
 [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](#prebuilt-downloads)
 
-**[Download v0.2.0](https://github.com/Hamzasohail123/sessionforge/releases/latest)** for macOS, Windows or Linux
+**[Download v0.2.1](https://github.com/Hamzasohail123/sessionforge/releases/latest)** for macOS, Windows or Linux
 
 [Website](https://hamzasohail123.github.io/sessionforge/) · [Chrome extension](https://chromewebstore.google.com/detail/sessionforge-import/ofdnckgaoffbablejmfimchoifdlhjbf) · [MCP setup](#mcp-server--agent-bridge-cursor-codex-and-claude-code) · [Docs for agents](./docs/agents/sessionforge.md) · [Roadmap](./ROADMAP.md) · [Contributing](./CONTRIBUTING.md)
 
@@ -290,6 +290,14 @@ Without Node installed, run the bridge with the SessionForge executable itself: 
 - Cookie, Set-Cookie, Authorization and other secret headers, query parameters and JSON keys are redacted in results and the log; page content is wrapped and labelled as untrusted; calls are rate limited.
 - There is no eval, CDP or shell tool, and no tool reads files or takes a file path. The only files SessionForge writes are ones you save in a Save dialog (Playwright logins, test reports, specs). A login file you export is plain text; any program with file access, including your coding agent, can read it.
 - Production sessions can never be exported as Playwright logins, not even after you confirmed control.
+
+### What's new in 0.2.1
+
+- Session names are unique, ignoring case: a new session with a taken name gets " 2", renaming to a taken name is refused, and duplicates from older versions get " 2" on the first start.
+- `list_sessions` returns `sessionforge_version` and `tool_count`, so you can tell when your editor still has an older tool list (see [Upgrading](#upgrading)).
+- `export_playwright_test` writes steps in the order the agent made the calls, also when calls in two sessions overlap. It is marked beta.
+- `set_layout` needs control only for panes it changes, and pane errors name the pane and the session.
+- GitHub issue forms for bug reports, install problems and feature requests.
 
 ### What's new in 0.2.0
 

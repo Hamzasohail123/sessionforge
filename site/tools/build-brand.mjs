@@ -81,8 +81,8 @@ p{margin:14px 0 0;font-size:40px;color:#a3a3a3}
 .rule{width:64px;height:4px;background:#57d8e2;margin:0 0 26px}
 .foot{position:absolute;left:96px;bottom:70px;font-size:24px;color:#8a8a8a}
 </style><div class="grid"></div><div class="glow"></div>
-<div class="row"><img src="${icon}" alt=""><div><div class="rule"></div><h1>SessionForge</h1><p>Every role. One window.</p></div></div>
-<div class="foot">Free, open-source browser with an MCP server for Cursor, Codex and Claude Code</div>`)
+<div class="row"><img src="${icon}" alt=""><div><div class="rule"></div><h1>SessionForge</h1><p>Your agent tests every role.</p></div></div>
+<div class="foot">Logged-in sessions for Cursor, Codex and Claude Code, handed off as Playwright tests</div>`)
   await og.evaluate(async () => {
     await document.fonts.load("700 20px 'SF Site'")
     await document.fonts.load("400 20px 'SF Site'")

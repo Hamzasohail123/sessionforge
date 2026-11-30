@@ -142,7 +142,7 @@ function render(page, i) {
 <meta property="og:image" content="${BASE}og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="SessionForge icon with the text: Every role. One window.">
+<meta property="og:image:alt" content="SessionForge icon with the text: Your agent tests every role.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${esc(title)}">
 <meta name="twitter:description" content="${esc(page.description)}">

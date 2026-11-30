@@ -17,7 +17,7 @@ SessionForge is the logged-in browser for coding agents. Sign in as Admin, Custo
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
 [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](#prebuilt-downloads)
 
-**[Download v0.2.1](https://github.com/Hamzasohail123/sessionforge/releases/latest)** for macOS, Windows or Linux
+**[Download v0.2.2](https://github.com/Hamzasohail123/sessionforge/releases/latest)** for macOS, Windows or Linux
 
 [Website](https://hamzasohail123.github.io/sessionforge/) · [Chrome extension](https://chromewebstore.google.com/detail/sessionforge-import/ofdnckgaoffbablejmfimchoifdlhjbf) · [MCP setup](#mcp-server--agent-bridge-cursor-codex-and-claude-code) · [Docs for agents](./docs/agents/sessionforge.md) · [Roadmap](./ROADMAP.md) · [Contributing](./CONTRIBUTING.md)
 
@@ -290,6 +290,12 @@ Without Node installed, run the bridge with the SessionForge executable itself: 
 - Cookie, Set-Cookie, Authorization and other secret headers, query parameters and JSON keys are redacted in results and the log; page content is wrapped and labelled as untrusted; calls are rate limited.
 - There is no eval, CDP or shell tool, and no tool reads files or takes a file path. The only files SessionForge writes are ones you save in a Save dialog (Playwright logins, test reports, specs). A login file you export is plain text; any program with file access, including your coding agent, can read it.
 - Production sessions can never be exported as Playwright logins, not even after you confirmed control.
+
+### What's new in 0.2.2
+
+- `send_request_as` returns the first 1000 characters of each body by default (was 4000). A cut body has `body_truncated`, `body_chars` and a `body_note` saying to pass a larger `max_body_chars` (up to 100000).
+- Shorter tool descriptions: the tool list your editor loads is 16% smaller (18,899 → 15,917 bytes). Tool names, parameters and behaviour are unchanged.
+- The homepage's Test report and Settings → Sessions shots are cropped so their text is readable side by side.
 
 ### What's new in 0.2.1
 

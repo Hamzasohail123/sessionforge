@@ -1,4 +1,4 @@
-<!-- {"title": "MCP troubleshooting", "description": "Fix common SessionForge MCP problems: port 34568 in use, 401 after rotating the token, the stdio bridge saying SessionForge is not running, ui_busy.", "lead": "The four problems people hit most often.", "nav": "Troubleshooting"} -->
+<!-- {"title": "MCP troubleshooting", "description": "Fix common SessionForge MCP problems: port 34568 in use, 401 after a token rotation, the stdio bridge not connecting, ui_busy, tools missing after an update.", "lead": "The problems people hit most often.", "nav": "Troubleshooting"} -->
 <h2>Port in use</h2>
 <p>Another SessionForge (or app) has port 34568. Quit it, or set <code>SESSIONFORGE_MCP_PORT</code>, then toggle the bridge off and on.</p>
 <h2>401 after rotating the token</h2>
@@ -7,3 +7,5 @@
 <p>From the stdio bridge: start SessionForge and enable Settings → MCP Server / Agent Bridge.</p>
 <h2>ui_busy</h2>
 <p>Settings, a dialog or a notification covers the panes. Input tools pause until it closes; read tools keep working.</p>
+<h2>New tools missing after an update</h2>
+<p>After updating SessionForge, restart your editor or toggle the SessionForge MCP server so it reloads the tool list. Editors cache the tool list of a connection. <code>list_sessions</code> returns <code>sessionforge_version</code> and <code>tool_count</code>; if they don't match the version in Settings → About or the <a href="{{root}}docs/mcp-tools/">tools reference</a>, reconnect.</p>

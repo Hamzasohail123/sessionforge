@@ -134,6 +134,12 @@ export class AgentBridge {
   private readonly allBucket = new TokenBucket(30, 10)
   private readonly requestBucket = new TokenBucket(10, 0.5)
   private readonly tools: ToolDef[] = buildTools()
+  /** serverInfo.version and list_sessions' sessionforge_version, so a client can tell it is talking to a newer app */
+  readonly appVersion = app.getVersion()
+
+  get toolCount(): number {
+    return this.tools.length
+  }
 
   constructor(deps: AgentBridgeDeps) {
     this.wm = deps.windowManager
@@ -760,7 +766,7 @@ export class AgentBridge {
 
   private buildMcpServer(getClient: () => string): McpServer {
     const server = new (loadSdk().McpServer)(
-      { name: 'sessionforge', version: app.getVersion() },
+      { name: 'sessionforge', version: this.appVersion },
       { instructions: SERVER_INSTRUCTIONS }
     )
     for (const def of this.tools) {

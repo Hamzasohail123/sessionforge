@@ -156,6 +156,8 @@ Sessions tagged `production` show a red banner. AI agents get read-only access t
 
 The MCP Server / Agent Bridge connects Cursor, Codex (CLI and VS Code extension), Claude Code and other MCP clients to your logged-in SessionForge sessions. An agent can list your sessions, open pages in panes, read a compact page outline with element refs, click and type with real input events, read console and network logs, take screenshots, change the split layout, and send one HTTP request as several roles to compare what each gets. New in 0.2.0: `assert` checks one condition and returns PASS or FAIL with a screenshot, `export_playwright_test` turns the agent's recorded steps into a Playwright spec, and `export_storage_state` saves a session's login as a Playwright storageState file after you confirm and pick the file. It is an MCP server inside SessionForge at `http://127.0.0.1:34568/mcp` (set `SESSIONFORGE_MCP_PORT` to change the port). Instructions for agents: [docs/agents/sessionforge.md](docs/agents/sessionforge.md).
 
+After updating SessionForge, restart your editor or toggle the SessionForge MCP server so it reloads the tool list.
+
 To try it without your own app, run the sample in [examples/rbac-demo](./examples/rbac-demo/README.md): three demo logins and a seeded role bug, the same setup as the launch demo.
 
 ### Tools
@@ -295,6 +297,12 @@ Without Node installed, run the bridge with the SessionForge executable itself: 
 - In the app: **Export for Playwright…** in Settings → Sessions and in the session bar's right-click menu; the **Test report** card with CSV export and the **Playwright test** card in Settings → Agent Bridge → Activity.
 - Agent rules for "verify as every role before saying done" and "hand off a test" in [docs/agents/sessionforge.md](./docs/agents/sessionforge.md).
 - Re-apply the read-only preset to auto-run `assert` and `export_playwright_test`.
+
+### Upgrading
+
+After updating SessionForge, restart your editor or toggle the SessionForge MCP server so it reloads the tool list. Editors cache the tool list of a connection, so a new tool such as `assert` stays hidden until then.
+
+`list_sessions` returns `sessionforge_version` and `tool_count`; if they don't match the version in Settings → About or the [Tools](#tools) table, reconnect.
 
 ### Troubleshooting
 

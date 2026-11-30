@@ -3,7 +3,7 @@
 // over the stdio bridge, against a local test app. Temp profile, free ports, no internet.
 import { test, expect } from '@playwright/test'
 import { connect } from 'node:net'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -38,6 +38,9 @@ let alice: Session
 let bob: Session
 let aliceTab: string
 let saveDir: string
+
+/** The version e2e runs: the app is launched from the repo, so app.getVersion() is package.json's */
+const PKG_VERSION: string = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8')).version
 
 const SECRETS = ['page-secret', 'alice-secret-cookie', 'bob-secret-cookie']
 
@@ -127,8 +130,12 @@ test('F2: enable via the UI, connect, list tools and sessions', async () => {
       'wait_for'
     ].sort()
   )
+  // Clients can tell a cached tool list from an older app: serverInfo and list_sessions carry the version
+  expect(client.getServerVersion()?.version).toBe(PKG_VERSION)
   const r = await call(client, 'list_sessions')
   expect(r.text).toContain('<untrusted_page_content>')
+  expect(r.json.sessionforge_version).toBe(PKG_VERSION)
+  expect(r.json.tool_count).toBe(TOOL_NAMES.length)
   const names = r.json.sessions.map((s: { name: string; agent_access: string }) => [s.name, s.agent_access])
   expect(names).toEqual([
     ['Alice', 'read'],

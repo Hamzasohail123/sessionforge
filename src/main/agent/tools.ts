@@ -254,7 +254,12 @@ export function buildTools(): ToolDef[] {
                 }))
             }
           })
-        return wrapped('session list', { layout_mode: layout.mode, sessions })
+        return wrapped('session list', {
+          sessionforge_version: b.appVersion,
+          tool_count: b.toolCount,
+          layout_mode: layout.mode,
+          sessions
+        })
       }
     }),
 

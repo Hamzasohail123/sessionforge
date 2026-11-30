@@ -35,6 +35,28 @@ test('S18: no tool input shape has a path, file, dir or folder field', () => {
   for (const n of ['follow_redirects', 'session', 'state', 'value_equals', 'last_steps']) expect(names).toContain(n)
 })
 
+// tools/list is sent to every agent on connect: keep descriptions short, but never drop the safety text
+test('tool descriptions stay short and keep their safety statements', () => {
+  const tools = buildTools()
+  const desc = Object.fromEntries(tools.map((t) => [t.name, t.description]))
+  for (const t of tools) expect(t.description.length, t.name).toBeLessThanOrEqual(280)
+  expect(tools.reduce((n, t) => n + t.description.length, 0)).toBeLessThan(2800)
+  for (const t of tools) if (t.name !== 'get_layout') expect(desc[t.name], t.name).toMatch(/\b(read|control)\b/)
+  expect(desc.export_playwright_test).toContain('Beta: review its locators and step order')
+  expect(desc.assert).toContain('Check one condition')
+  expect(desc.assert).toContain('A FAIL is a result, not an error')
+  expect(desc.wait_for).toContain('Give exactly one condition')
+  expect(desc.export_storage_state).toContain('never for production')
+  expect(desc.export_storage_state).toContain("don't read, print or commit it")
+  expect(desc.snapshot).toContain('Prefer this over screenshot')
+  expect(desc.network_log).toContain('secrets in headers are redacted')
+  expect(desc.send_request_as).toContain('Set-Cookie updates the session')
+  expect(desc.send_request_as).toContain('max_body_chars (default 1000)')
+  expect(desc.send_request_as).toContain('GET/HEAD/OPTIONS need read')
+  for (const n of ['click', 'type']) expect(desc[n], n).toContain('The tab must be shown in a pane')
+  expect(desc.set_layout).toContain('Needs control on each session you place or replace')
+})
+
 test('S18 sanity: follow_redirects passes, out_path and nested folder fail', () => {
   expect(offending({ follow_redirects: z.boolean() })).toEqual([])
   expect(offending({ out_path: z.string() })).toEqual(['out_path'])

@@ -181,7 +181,7 @@ To try it without your own app, run the sample in [examples/rbac-demo](./example
 | `network_log` | Read | Requests of a session tab with status and timing; secret headers redacted. |
 | `send_request_as` | Read for GET, HEAD, OPTIONS; Control for others | Send one HTTP request as several sessions and compare the answers. |
 | `get_layout` | Read | The split layout: mode, active pane, what each pane shows. |
-| `set_layout` | Control | Change the layout mode, which session each pane shows, and the focused pane. |
+| `set_layout` | Control | Change the layout mode, which session each pane shows, and the focused pane. Needs control on each session you place or replace; panes you leave out or list unchanged need none. |
 | `export_storage_state` | Control | Save a session's login as a Playwright storageState file. You confirm and pick the file; the agent gets only the path and counts. Never for production. |
 | `export_playwright_test` | Read | **Beta.** Turn the recorded steps (open, click, type, assert…) into a Playwright `.spec.ts` and return its text. Writes no file. Review the locators and the step order before you rely on it. |
 

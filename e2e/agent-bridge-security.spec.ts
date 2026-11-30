@@ -204,6 +204,51 @@ test('S6: a read session refuses click; snapshot works', async () => {
   expect(c.text).toContain('ERROR permission_denied')
 })
 
+test('S6b: set_layout needs control only for panes it changes; pane errors name the session; open needs no set_layout', async () => {
+  const layoutNow = () => wm(ctx.app, (sf) => sf.windowManager.getLayoutState())
+  const paneOf = async (n: number) => (await layoutNow()).panes.find((p) => p.paneId === `pane-${n}`)
+  expect((await paneOf(1))?.sessionId).toBe(alice.id)
+  expect((await paneOf(2))?.sessionId).toBe(bob.id)
+  const bobPaneTab = (await paneOf(2))?.tabId
+  await setGrant(ctx, alice.id, 'control')
+  try {
+    // Re-listing Bob's pane unchanged is fine while Bob is read-only
+    const same = await call(client, 'set_layout', {
+      mode: 'columns',
+      panes: [
+        { pane: 1, session: 'Alice' },
+        { pane: 2, session: 'Bob' }
+      ],
+      focus: 1
+    })
+    expect(same.isError, same.text).toBe(false)
+    expect(same.json.visible).toMatchObject({ '1': true, '2': true })
+    // Replacing Bob, or removing his pane, is not
+    const replace = await call(client, 'set_layout', { panes: [{ pane: 2, session: 'Alice' }] })
+    expect(replace.text).toContain('ERROR permission_denied')
+    expect(replace.text).toContain('Pane 2 shows session "Bob"')
+    expect(replace.text).toContain('Hint: Put the session in another pane')
+    const shrink = await call(client, 'set_layout', { mode: 'single' })
+    expect(shrink.text).toContain('ERROR permission_denied')
+    expect(shrink.text).toContain('pane 2, which shows session "Bob"')
+    // open shows Alice without a set_layout and leaves Bob's pane and the mode alone
+    const o = await call(client, 'open', { session: 'Alice', url: `${server.base}/app` })
+    expect(o.isError, o.text).toBe(false)
+    expect(o.json).toMatchObject({ pane: 1 })
+    const after = await layoutNow()
+    expect(after.mode).toBe('columns')
+    expect(after.panes.find((p) => p.paneId === 'pane-2')).toMatchObject({ sessionId: bob.id, tabId: bobPaneTab })
+    // A hidden session's name never shows up in the error
+    await setGrant(ctx, bob.id, 'hidden')
+    const hidden = await call(client, 'set_layout', { panes: [{ pane: 2, session: 'Alice' }] })
+    expect(hidden.text).toContain('Pane 2 shows a session not shared with agents')
+    expect(hidden.text).not.toContain('Bob')
+  } finally {
+    await setGrant(ctx, alice.id, 'read')
+    await setGrant(ctx, bob.id, 'read')
+  }
+})
+
 test('S7: production is capped at read without the typed confirmation, also after a restart', async () => {
   const prod = await makeSession(ctx, server.base, 'Prod', 'carol', 'admin', 'production', '#10b981')
   await ctx.page.reload()

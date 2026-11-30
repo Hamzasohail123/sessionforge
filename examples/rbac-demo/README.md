@@ -1,8 +1,10 @@
 # RBAC demo app
 
-A tiny local app with a seeded role bug, for reproducing the SessionForge launch demo in about 2 minutes. It uses only `node:http`, needs no install, and listens on `127.0.0.1` only.
+A tiny local app with a seeded role bug, for reproducing the SessionForge launch demo in about 2 minutes. It uses only `node:http` with inline CSS, needs no install, and listens on `127.0.0.1` only.
 
-The bug: a **Customer** gets `200` on `/api/admin/billing` and can open `/admin/billing`. Only **Admin** should. Run with `FIXED=1` to see the corrected behaviour (Customer gets `403` / "Forbidden").
+It looks like a small billing SaaS, "Northwind Billing": Admin (Morgan Lee) lands on a dashboard with revenue cards and recent invoices, and Customer (Jamie Rivera, a Globex user) lands on "My account" with Globex's own orders. `/admin/billing` lists every company's invoices and a refund form.
+
+The bug: a **Customer** gets `200` on `/api/admin/billing` and can open `/admin/billing`, so a Globex user sees Acme, Initech and everyone else's invoices. Only **Admin** should. Run with `FIXED=1` to see the corrected behaviour: the Customer gets `403` and a styled error page that says "Forbidden".
 
 | Role     | `/api/admin/billing` (bugged) | with `FIXED=1` |
 | -------- | ----------------------------- | -------------- |

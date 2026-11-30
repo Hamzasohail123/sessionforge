@@ -77,6 +77,7 @@ Not in v1: arbitrary JavaScript evaluation, file uploads, downloads, CDP, cross-
   ad-hoc signed, not notarized), an unsigned Windows installer, and Linux AppImage and .deb; the Chrome
   extension on the Chrome Web Store; a 45-second demo.
 - v0.2.0: the sample app under `examples/rbac-demo` for the demo.
+- v0.2.1: fixes from the first real-user run.
 - Later, once there is traction: Apple Developer ID signing and notarization, Windows code signing.
 
 ## Later (evaluating)

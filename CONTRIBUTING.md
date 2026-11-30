@@ -37,7 +37,7 @@ Requirements, commands, the project layout and common problems are in [DEVELOPME
 
 ## Find something to work on
 
-- Issues labelled `good first issue` or `help wanted`.
+- Issues labelled `good first issue` or `help wanted`. New issues use the forms for bug reports, install problems and feature requests.
 - [ROADMAP.md](./ROADMAP.md) lists the planned milestones (M2 network log and request rules is next).
 - For a new feature, open an issue or a discussion first. The roadmap has a "Not building" list; features
   on it (cloud sync, telemetry, a full Postman, anti-detection) won't be merged.

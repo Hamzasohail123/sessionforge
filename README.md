@@ -17,7 +17,7 @@ SessionForge is the logged-in browser for coding agents. Sign in as Admin, Custo
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
 [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](#prebuilt-downloads)
 
-**[Download v0.2.0](https://github.com/Hamzasohail123/sessionforge/releases/latest)** for macOS, Windows or Linux
+**[Download v0.2.1](https://github.com/Hamzasohail123/sessionforge/releases/latest)** for macOS, Windows or Linux
 
 [Website](https://hamzasohail123.github.io/sessionforge/) · [Chrome extension](https://chromewebstore.google.com/detail/sessionforge-import/ofdnckgaoffbablejmfimchoifdlhjbf) · [MCP setup](#mcp-server--agent-bridge-cursor-codex-and-claude-code) · [Docs for agents](./docs/agents/sessionforge.md) · [Roadmap](./ROADMAP.md) · [Contributing](./CONTRIBUTING.md)
 
@@ -118,6 +118,7 @@ On a new install (no sessions yet), SessionForge opens a short tour of split vie
 - **Reopen**: `Cmd/Ctrl+Shift+T` also reopens tabs closed with `×` or `Cmd/Ctrl+W`, newest first. SessionForge keeps your last 10 closed sessions and your last 25 closed tabs. Closing an 11th session deletes the oldest closed session for good, including its logins; closing tabs never deletes a closed session.
 - **Delete permanently** (in the close confirmation) removes the session's cookies and storage. It can't be reopened.
 - A session's environment can't be changed after it is created.
+- Session names are unique, ignoring case: a new session with a taken name gets " 2", and renaming to a taken name is refused.
 
 ### Split View
 
@@ -155,6 +156,8 @@ Sessions tagged `production` show a red banner. AI agents get read-only access t
 
 The MCP Server / Agent Bridge connects Cursor, Codex (CLI and VS Code extension), Claude Code and other MCP clients to your logged-in SessionForge sessions. An agent can list your sessions, open pages in panes, read a compact page outline with element refs, click and type with real input events, read console and network logs, take screenshots, change the split layout, and send one HTTP request as several roles to compare what each gets. New in 0.2.0: `assert` checks one condition and returns PASS or FAIL with a screenshot, `export_playwright_test` turns the agent's recorded steps into a Playwright spec, and `export_storage_state` saves a session's login as a Playwright storageState file after you confirm and pick the file. It is an MCP server inside SessionForge at `http://127.0.0.1:34568/mcp` (set `SESSIONFORGE_MCP_PORT` to change the port). Instructions for agents: [docs/agents/sessionforge.md](docs/agents/sessionforge.md).
 
+After updating SessionForge, restart your editor or toggle the SessionForge MCP server so it reloads the tool list.
+
 To try it without your own app, run the sample in [examples/rbac-demo](./examples/rbac-demo/README.md): three demo logins and a seeded role bug, the same setup as the launch demo.
 
 ### Tools
@@ -178,9 +181,9 @@ To try it without your own app, run the sample in [examples/rbac-demo](./example
 | `network_log` | Read | Requests of a session tab with status and timing; secret headers redacted. |
 | `send_request_as` | Read for GET, HEAD, OPTIONS; Control for others | Send one HTTP request as several sessions and compare the answers. |
 | `get_layout` | Read | The split layout: mode, active pane, what each pane shows. |
-| `set_layout` | Control | Change the layout mode, which session each pane shows, and the focused pane. |
+| `set_layout` | Control | Change the layout mode, which session each pane shows, and the focused pane. Needs control on each session you place or replace; panes you leave out or list unchanged need none. |
 | `export_storage_state` | Control | Save a session's login as a Playwright storageState file. You confirm and pick the file; the agent gets only the path and counts. Never for production. |
-| `export_playwright_test` | Read | Turn the recorded steps (open, click, type, assert…) into a Playwright `.spec.ts` and return its text. Writes no file. |
+| `export_playwright_test` | Read | **Beta.** Turn the recorded steps (open, click, type, assert…) into a Playwright `.spec.ts` and return its text. Writes no file. Review the locators and the step order before you rely on it. |
 
 ### Playwright hand-off
 
@@ -190,7 +193,7 @@ To try it without your own app, run the sample in [examples/rbac-demo](./example
 
 - **Logins**: Settings → Sessions → **Export for Playwright…** (or right-click a session in the session bar) saves the session's cookies, plus the localStorage of its open tabs, as a Playwright [storageState](https://playwright.dev/docs/auth) file. A confirm box comes first (Cancel is the default), then a Save dialog; Playwright's usual folder is `playwright/.auth/`. Production sessions can't be exported. The file is plain text, so keep it out of git (the confirm box can copy the `.gitignore` line).
 - **Checks**: `assert` results appear in Settings → Agent Bridge → Activity → **Test report**, with totals per session. **Export CSV…** saves the rows plus a folder of screenshots. The report and the recorded steps live in memory only. They are cleared when you turn the MCP server off, quit, or click Clear in the activity card, and a session's rows go when you set it to Hidden or close it.
-- **Specs**: the agent calls `export_playwright_test` and saves the returned code in your tests folder, or you click **Export Playwright test…** in the **Playwright test** card next to the Test report. The spec header lists the login files it expects and the command to run it.
+- **Specs**: the agent calls `export_playwright_test` and saves the returned code in your tests folder, or you click **Export Playwright test…** in the **Playwright test** card next to the Test report. The spec header lists the login files it expects and the command to run it. `export_playwright_test` is in beta: check the locators and that steps run in the order you expect.
   Pages on the recorded app origin are opened with relative paths. The origin comes from `BASE_URL` if set, else `use.baseURL` in your `playwright.config.ts`, else the address the agent used, so the same spec runs in CI or on staging. Set `BASE_URL` to an origin such as `https://staging.example.com` (no path). A storageState file only works on the host it was exported from (cookies are bound to the domain, localStorage to the origin), so for another host export the logins from sessions signed in on that host. Never commit `playwright/.auth/`.
 
   ```sh
@@ -288,12 +291,26 @@ Without Node installed, run the bridge with the SessionForge executable itself: 
 - There is no eval, CDP or shell tool, and no tool reads files or takes a file path. The only files SessionForge writes are ones you save in a Save dialog (Playwright logins, test reports, specs). A login file you export is plain text; any program with file access, including your coding agent, can read it.
 - Production sessions can never be exported as Playwright logins, not even after you confirmed control.
 
+### What's new in 0.2.1
+
+- Session names are unique, ignoring case: a new session with a taken name gets " 2", renaming to a taken name is refused, and duplicates from older versions get " 2" on the first start.
+- `list_sessions` returns `sessionforge_version` and `tool_count`, so you can tell when your editor still has an older tool list (see [Upgrading](#upgrading)).
+- `export_playwright_test` writes steps in the order the agent made the calls, also when calls in two sessions overlap. It is marked beta.
+- `set_layout` needs control only for panes it changes, and pane errors name the pane and the session.
+- GitHub issue forms for bug reports, install problems and feature requests.
+
 ### What's new in 0.2.0
 
 - Three tools: `assert` (PASS/FAIL with a screenshot), `export_playwright_test` (the agent's run as a Playwright spec) and `export_storage_state` (a session's login as a storageState file, after you confirm and pick the file).
 - In the app: **Export for Playwright…** in Settings → Sessions and in the session bar's right-click menu; the **Test report** card with CSV export and the **Playwright test** card in Settings → Agent Bridge → Activity.
 - Agent rules for "verify as every role before saying done" and "hand off a test" in [docs/agents/sessionforge.md](./docs/agents/sessionforge.md).
 - Re-apply the read-only preset to auto-run `assert` and `export_playwright_test`.
+
+### Upgrading
+
+After updating SessionForge, restart your editor or toggle the SessionForge MCP server so it reloads the tool list. Editors cache the tool list of a connection, so a new tool such as `assert` stays hidden until then.
+
+`list_sessions` returns `sessionforge_version` and `tool_count`; if they don't match the version in Settings → About or the [Tools](#tools) table, reconnect.
 
 ### Troubleshooting
 

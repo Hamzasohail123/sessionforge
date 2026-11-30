@@ -11,7 +11,7 @@ import { READ, WRITE } from './annotations'
 import { wrapUntrusted } from './untrusted'
 import { cut, redactQueryString, redactText, redactUrl } from './redact'
 import { checkAgentUrl, isSelfTarget, SELF_TARGET_MESSAGE } from './url-guard'
-import { choosePane, paneNumber, planLayout } from './placement'
+import { choosePane, paneIdOf, paneNumber, planLayout, type NameOf } from './placement'
 import { macEditCommand, parsePress } from './keys'
 import { composite, type CompositeItem } from './composite'
 import { columnOut, summarize, toDiffColumn, type RawColumn } from './diff'
@@ -168,6 +168,11 @@ function tabLabel(s: Session, tabId: string): string {
   return `session "${s.name}", tab ${tabId}`
 }
 
+/** Session names for pane errors; a session hidden from agents has none, so its name never leaks. */
+function visibleName(b: AgentBridge): NameOf {
+  return (id) => (b.policy.isVisible(id) ? b.sm.getSession(id)?.name : undefined)
+}
+
 function pageInfo(b: AgentBridge, tabId: string): { url: string; title: string } {
   const wc = b.wm.getLiveWebContents(tabId)
   const t = b.wm.listTabs().find((x) => x.id === tabId)
@@ -254,7 +259,12 @@ export function buildTools(): ToolDef[] {
                 }))
             }
           })
-        return wrapped('session list', { layout_mode: layout.mode, sessions })
+        return wrapped('session list', {
+          sessionforge_version: b.appVersion,
+          tool_count: b.toolCount,
+          layout_mode: layout.mode,
+          sessions
+        })
       }
     }),
 
@@ -275,12 +285,12 @@ export function buildTools(): ToolDef[] {
         const s = b.resolveSession(a.session)
         b.policy.check(s.id, 'control')
         b.guardUrl(a.url, s)
-        choosePane(b.placeState(), s.id, (id) => b.policy.canControl(id), a.pane)
+        choosePane(b.placeState(), s.id, (id) => b.policy.canControl(id), a.pane, visibleName(b))
         return { sessions: [s], control: true }
       },
       run: async (b, a, prep, ctx) => {
         const s = prep.sessions[0]
-        const choice = choosePane(b.placeState(), s.id, (id) => b.policy.canControl(id), a.pane)
+        const choice = choosePane(b.placeState(), s.id, (id) => b.policy.canControl(id), a.pane, visibleName(b))
         b.touch(s.id)
         if (choice.grow) b.wm.setMode(choice.grow)
         const shown = b.wm.getLayoutState().panes.find((p) => p.paneId === choice.paneId)
@@ -1138,7 +1148,7 @@ export function buildTools(): ToolDef[] {
     def({
       name: 'set_layout',
       description:
-        'Change the split layout: mode (single/columns/rows/grid), which session each pane shows, and the focused pane. Needs control on every session placed or replaced.',
+        'Change the split layout: mode (single/columns/rows/grid), which session each pane shows, and the focused pane. Needs control on each session you place or replace; panes you leave out or list unchanged need none.',
       shape: {
         mode: ModeArg.optional(),
         panes: z
@@ -1160,13 +1170,16 @@ export function buildTools(): ToolDef[] {
           pane: p.pane,
           session: p.session === null ? null : b.resolveSession(p.session)
         }))
-        planLayout(
+        const plan = planLayout(
           b.placeState(),
           { mode: a.mode, focus: a.focus, panes: resolved.map((p) => ({ pane: p.pane, session: p.session?.id ?? null })) },
-          (id) => b.policy.canControl(id)
+          (id) => b.policy.canControl(id),
+          visibleName(b)
         )
-        const sessions = resolved.map((p) => p.session).filter((s): s is Session => s !== null)
-        return { sessions, control: sessions.length > 0 || a.mode !== undefined }
+        // Only sessions that move into a pane; unchanged panes (often read-only sessions) are not touched
+        const placed = new Set(plan.assignments.map((as) => as.sessionId))
+        const sessions = resolved.map((p) => p.session).filter((s): s is Session => s !== null && placed.has(s.id))
+        return { sessions, control: plan.assignments.length > 0 || a.mode !== undefined }
       },
       run: async (b, a, prep, ctx) => {
         const byName = new Map(prep.sessions.map((s) => [s.id, s]))
@@ -1177,11 +1190,17 @@ export function buildTools(): ToolDef[] {
         const plan = planLayout(
           b.placeState(),
           { mode: a.mode, focus: a.focus, panes: resolved.map((p) => ({ pane: p.pane, session: p.sessionId })) },
-          (id) => b.policy.canControl(id)
+          (id) => b.policy.canControl(id),
+          visibleName(b)
         )
         for (const s of byName.values()) b.touch(s.id)
         if (plan.mode) b.wm.setMode(plan.mode as LayoutMode)
-        const assigned: string[] = []
+        // Listed panes left as they are still report whether they are visible
+        const changed = new Set(plan.assignments.map((as) => as.paneId))
+        const assigned: string[] = b.wm
+          .getLayoutState()
+          .panes.filter((p) => p.tabId && !changed.has(p.paneId) && resolved.some((r) => paneIdOf(r.pane) === p.paneId))
+          .map((p) => p.tabId!)
         for (const as of plan.assignments) {
           if (as.sessionId === null) b.wm.assignTab(as.paneId, null)
           else if (!b.wm.getLayoutState().panes.some((p) => p.paneId === as.paneId && p.sessionId === as.sessionId)) {
@@ -1293,7 +1312,7 @@ export function buildTools(): ToolDef[] {
     def({
       name: 'export_playwright_test',
       description:
-        "Turn your recorded steps (open, click, type, assert…) into a Playwright .spec.ts and return its text. Save it in the project's tests folder yourself. Logins come from storageState files the user exports. Needs read access.",
+        "Turn your recorded steps (open, click, type, assert…) into a Playwright .spec.ts and return its text. Save it in the project's tests folder yourself. Logins come from storageState files the user exports. Needs read access. Beta: review its locators and step order.",
       shape: {
         sessions: z.array(SessionArg).min(1).max(8).optional().describe('Default: every session with recorded steps'),
         last_steps: z.number().int().min(1).max(300).optional().describe('Only the newest n steps'),

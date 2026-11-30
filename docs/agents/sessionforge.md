@@ -4,6 +4,8 @@ SessionForge is a browser that keeps one named, logged-in session per role (for 
 
 Setup for the human is in the README section "Agent Bridge (Cursor, Codex and Claude Code)".
 
+After updating SessionForge, restart your editor or toggle the SessionForge MCP server so it reloads the tool list. If a tool named here is missing, `list_sessions` shows `sessionforge_version` and `tool_count`: tell the user to reconnect.
+
 ## Rules for agents
 
 - Call `list_sessions` first, and refer to sessions by name (`"Admin"`, `"Customer"`).

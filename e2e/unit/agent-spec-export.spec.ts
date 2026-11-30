@@ -11,7 +11,7 @@ import {
   lit,
   type SpecSession
 } from '../../src/main/agent/spec-export'
-import type { RecordedStep } from '../../src/main/agent/run-recorder'
+import { RunRecorder, type RecordedStep, type RecordedStepInput } from '../../src/main/agent/run-recorder'
 import type { LocatorDescriptor } from '../../src/main/agent/page-scripts'
 import { wrapUntrusted } from '../../src/main/agent/untrusted'
 
@@ -23,7 +23,7 @@ const onB = { sessionId: 'b', sessionName: 'Bob', tabId: 'tb' }
 
 let seq = 0
 function step(o: Partial<RecordedStep>): RecordedStep {
-  return { seq: ++seq, at: 0, pageUrl: 'http://app.test/team', pageUrlHadSecret: false, kind: 'click', ...onA, ...o } as RecordedStep
+  return { seq: ++seq, callSeq: seq, at: 0, pageUrl: 'http://app.test/team', pageUrlHadSecret: false, kind: 'click', ...onA, ...o } as RecordedStep
 }
 const loc = (o: Partial<LocatorDescriptor>): LocatorDescriptor => ({ cssCount: 1, inFrame: false, isPassword: false, ...o })
 const open = (o: Partial<RecordedStep> = {}) => step({ kind: 'open', pageUrl: '', url: 'http://app.test/team', ...o })
@@ -97,6 +97,41 @@ test('two sessions: two contexts, steps interleaved in seq order, contexts close
   ])
   expect(r.statementCount).toBe(10)
   expect(r.storageStateFiles.map((f) => f.file)).toEqual(['playwright/.auth/alice.json', 'playwright/.auth/bob.json'])
+})
+
+test('parallel calls export in the order they started, not the order they finished', () => {
+  const recorder = new RunRecorder()
+  const base = { at: 0, pageUrl: 'http://app.test/team', pageUrlHadSecret: false }
+  const calls: Array<[number, RecordedStepInput]> = [
+    { ...base, ...onA, kind: 'open', pageUrl: '', url: 'http://app.test/team' },
+    { ...base, ...onB, kind: 'open', pageUrl: '', url: 'http://app.test/team' },
+    { ...base, ...onA, kind: 'assert', check: { kind: 'text_visible', value: 'Admin panel', result: 'pass' } },
+    { ...base, ...onB, kind: 'assert', check: { kind: 'text_hidden', value: 'Admin panel', result: 'pass' } },
+    { ...base, ...onA, kind: 'click', loc: loc({ text: { text: 'Publish', count: 1 } }) }
+  ].map((s) => [recorder.reserve(), s as RecordedStepInput])
+  // The Customer (Bob) assert polls for a while, so it finishes after the Admin click
+  for (const i of [0, 1, 2, 4, 3]) recorder.commit([calls[i][1]], calls[i][0])
+  const steps = recorder.steps()
+  expect(steps.map((s) => `${s.sessionName} ${s.kind}`)).toEqual([
+    'Alice open',
+    'Bob open',
+    'Alice assert',
+    'Bob assert',
+    'Alice click'
+  ])
+  expect(bodyOf(buildSpec({ steps, testName: 'Two roles', sessions: [ALICE, BOB], date: DATE }).code)).toEqual([
+    'const alice = await browser.newContext({ baseURL, storageState: "playwright/.auth/alice.json" })',
+    'const alicePage = await alice.newPage()',
+    'await alicePage.goto("/team")',
+    'const bob = await browser.newContext({ baseURL, storageState: "playwright/.auth/bob.json" })',
+    'const bobPage = await bob.newPage()',
+    'await bobPage.goto("/team")',
+    'await expect(alicePage.locator("body")).toContainText("Admin panel", { useInnerText: true })',
+    'await expect(bobPage.locator("body")).not.toContainText("Admin panel", { useInnerText: true })',
+    'await alicePage.getByText("Publish", { exact: true }).click()',
+    'await alice.close()',
+    'await bob.close()'
+  ])
 })
 
 test('one session, two tabs: page and context fixtures, page2 from context.newPage()', () => {

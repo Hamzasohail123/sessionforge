@@ -134,6 +134,12 @@ export class AgentBridge {
   private readonly allBucket = new TokenBucket(30, 10)
   private readonly requestBucket = new TokenBucket(10, 0.5)
   private readonly tools: ToolDef[] = buildTools()
+  /** serverInfo.version and list_sessions' sessionforge_version, so a client can tell it is talking to a newer app */
+  readonly appVersion = app.getVersion()
+
+  get toolCount(): number {
+    return this.tools.length
+  }
 
   constructor(deps: AgentBridgeDeps) {
     this.wm = deps.windowManager
@@ -659,6 +665,8 @@ export class AgentBridge {
   // ---------------------------------------------------------------- tool runner (§7.3)
 
   private async runTool(def: ToolDef, rawArgs: Record<string, unknown>, signal: AbortSignal, client: string): Promise<CallToolResult> {
+    // Steps are ordered by when their call started, so parallel calls export in the order they were made
+    const callSeq = this.recorder.reserve()
     const started = Date.now()
     let prep: Prep | null = null
     let release: (() => void) | null = null
@@ -706,7 +714,7 @@ export class AgentBridge {
       })
       // A session hidden or removed during the call keeps nothing in the recorder
       const visible = steps.filter((st) => this.policy.isVisible(st.sessionId))
-      if (commitIfOk(visible, controller.signal.aborted ? 'aborted' : 'ok', (c) => this.recorder.commit(c)) > 0) {
+      if (commitIfOk(visible, controller.signal.aborted ? 'aborted' : 'ok', (c) => this.recorder.commit(c, callSeq)) > 0) {
         this.broadcastRecorder()
       }
       this.logActivity(def.name, rawArgs, prep, client, 'ok', undefined, started, isPassword)
@@ -758,7 +766,7 @@ export class AgentBridge {
 
   private buildMcpServer(getClient: () => string): McpServer {
     const server = new (loadSdk().McpServer)(
-      { name: 'sessionforge', version: app.getVersion() },
+      { name: 'sessionforge', version: this.appVersion },
       { instructions: SERVER_INSTRUCTIONS }
     )
     for (const def of this.tools) {

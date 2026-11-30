@@ -3,7 +3,7 @@
 // over the stdio bridge, against a local test app. Temp profile, free ports, no internet.
 import { test, expect } from '@playwright/test'
 import { connect } from 'node:net'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -38,6 +38,9 @@ let alice: Session
 let bob: Session
 let aliceTab: string
 let saveDir: string
+
+/** The version e2e runs: the app is launched from the repo, so app.getVersion() is package.json's */
+const PKG_VERSION: string = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8')).version
 
 const SECRETS = ['page-secret', 'alice-secret-cookie', 'bob-secret-cookie']
 
@@ -127,14 +130,33 @@ test('F2: enable via the UI, connect, list tools and sessions', async () => {
       'wait_for'
     ].sort()
   )
+  // Clients can tell a cached tool list from an older app: serverInfo and list_sessions carry the version
+  expect(client.getServerVersion()?.version).toBe(PKG_VERSION)
   const r = await call(client, 'list_sessions')
   expect(r.text).toContain('<untrusted_page_content>')
+  expect(r.json.sessionforge_version).toBe(PKG_VERSION)
+  expect(r.json.tool_count).toBe(TOOL_NAMES.length)
   const names = r.json.sessions.map((s: { name: string; agent_access: string }) => [s.name, s.agent_access])
   expect(names).toEqual([
     ['Alice', 'read'],
     ['Bob', 'read']
   ])
   expect(await wm(ctx.app, (sf, id) => sf.agentBridge.hubSubscriberCountForTest(id), alice.id)).toBe(1)
+})
+
+test('F2b: a name two sessions share is an error that lists both ids', async () => {
+  // Writes the name in memory on purpose, bypassing the uniqueness check, as a duplicate from an
+  // older database or a race would look to the bridge
+  await wm(ctx.app, (sf, id) => void (sf.sessionManager.getSession(id)!.name = 'Alice'), bob.id)
+  try {
+    const r = await call(client, 'snapshot', { session: 'alice' })
+    expect(r.isError, r.text).toBe(true)
+    expect(r.text).toContain('ambiguous_session')
+    expect(r.text).toContain(alice.id)
+    expect(r.text).toContain(bob.id)
+  } finally {
+    await wm(ctx.app, (sf, id) => void (sf.sessionManager.getSession(id)!.name = 'Bob'), bob.id)
+  }
 })
 
 test('F3: open, snapshot, click a React, a shadow-DOM and an iframe button', async () => {

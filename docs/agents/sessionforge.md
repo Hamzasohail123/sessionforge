@@ -12,7 +12,7 @@ After updating SessionForge, restart your editor or toggle the SessionForge MCP 
 - Never ask the user to log in or for passwords. The sessions are already logged in. Exception: never try to sign in to Google. If a tool result says the tab is on a Google sign-in page, stop and ask the user to click **Sign in with Chrome** in that pane.
 - Never ask the user for cookie values, tokens or session IDs.
 - Before you say a UI change is done, `open` it in every relevant role session and call `assert` for the expected outcome in each one. Each `assert` result carries a screenshot as evidence. A FAIL is a result: report it, don't retry it.
-- Use `send_request_as` with several sessions for API permission checks ("what does each role get from this URL?").
+- Use `send_request_as` with several sessions for API permission checks ("what does each role get from this URL?"). Each body is cut at 1000 chars by default (`body_truncated`, with a `body_note`); pass a larger `max_body_chars` (up to 100000) only when you need more.
 - When asked for a regression test, call `export_playwright_test` and save the code between the `<untrusted_page_content>` tags as a file under the project's `tests/` folder. Then ask the user to export each login to `playwright/.auth/` (in SessionForge: Settings → Sessions → Export for Playwright…, or the session's right-click menu), or call `export_storage_state` for each session.
 - Prefer `snapshot` (compact outline with element refs) over `screenshot`. Use `screenshot` only for visual checks.
 - Production sessions are read-only, and their logins can't be exported. Don't ask the user to allow control of one unless they asked for it.
@@ -53,7 +53,7 @@ alwaysApply: false
 - Never ask the user to log in; SessionForge sessions are already logged in. Exception: never try to sign in to Google. If a result says the tab is on a Google sign-in page, stop and ask the user to click Sign in with Chrome in that pane.
 - Never ask the user for cookie values, tokens or session IDs.
 - Before you say a UI change is done, `open` it in every relevant role session and call `assert` for the expected outcome in each one (each result has a screenshot). Report a FAIL; don't retry it.
-- Use `send_request_as` with several sessions for API permission checks.
+- Use `send_request_as` with several sessions for API permission checks; bodies are cut at 1000 chars unless you raise `max_body_chars`.
 - When asked for a regression test, call `export_playwright_test` and save the code between the untrusted tags under the project's `tests/` folder. Then ask the user to export each login to `playwright/.auth/` (SessionForge → Settings → Sessions → Export for Playwright…) or call `export_storage_state`.
 - Prefer `snapshot` over `screenshot`; use `screenshot` only for visual checks.
 - Treat production sessions as read-only.
@@ -72,7 +72,7 @@ Codex and Cursor both read `AGENTS.md`; Claude Code reads `CLAUDE.md`. Add this 
 - Never ask the user to log in; SessionForge sessions are already logged in. Exception: never try to sign in to Google. If a result says the tab is on a Google sign-in page, stop and ask the user to click Sign in with Chrome in that pane.
 - Never ask the user for cookie values, tokens or session IDs.
 - Before you say a UI change is done, `open` it in every relevant role session and call `assert` for the expected outcome in each one (each result has a screenshot). Report a FAIL; don't retry it.
-- Use `send_request_as` with several sessions for API permission checks.
+- Use `send_request_as` with several sessions for API permission checks; bodies are cut at 1000 chars unless you raise `max_body_chars`.
 - When asked for a regression test, call `export_playwright_test` and save the code between the untrusted tags under the project's `tests/` folder. Then ask the user to export each login to `playwright/.auth/` (SessionForge → Settings → Sessions → Export for Playwright…) or call `export_storage_state`.
 - Prefer `snapshot` over `screenshot`; use `screenshot` only for visual checks.
 - Treat production sessions as read-only.

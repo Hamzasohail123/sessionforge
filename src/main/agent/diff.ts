@@ -110,8 +110,13 @@ export function columnOut(c: RawColumn, maxBodyChars: number): Record<string, un
   const ct = headerValue(c.headers, 'content-type')
   if (c.bodyText !== undefined) {
     if (isTextual(ct)) {
-      out.body = c.bodyText.length > maxBodyChars ? c.bodyText.slice(0, maxBodyChars) : c.bodyText
-      if (c.bodyText.length > maxBodyChars) out.body_truncated = true
+      const len = c.bodyText.length
+      out.body = len > maxBodyChars ? c.bodyText.slice(0, maxBodyChars) : c.bodyText
+      if (len > maxBodyChars) {
+        out.body_truncated = true
+        out.body_chars = len
+        out.body_note = `Body cut to ${maxBodyChars} of ${len} chars. Pass a larger max_body_chars (up to 100000) for more.`
+      }
     } else {
       out.body = `[binary ${c.bytes ?? 0} bytes, ${ct}]`
     }

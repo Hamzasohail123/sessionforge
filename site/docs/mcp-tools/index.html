@@ -138,7 +138,7 @@
 <tr><td><code>screenshot</code></td><td>Read</td><td>PNG of a session tab, or of all panes. For visual checks.</td></tr>
 <tr><td><code>console_logs</code></td><td>Read</td><td>Console messages of a session tab since the bridge was enabled.</td></tr>
 <tr><td><code>network_log</code></td><td>Read</td><td>Requests of a session tab with status and timing; secret headers redacted.</td></tr>
-<tr><td><code>send_request_as</code></td><td>Read for GET, HEAD, OPTIONS; Control for others</td><td>Send one HTTP request as several sessions and compare the answers.</td></tr>
+<tr><td><code>send_request_as</code></td><td>Read for GET, HEAD, OPTIONS; Control for others</td><td>Send one HTTP request as several sessions and compare the answers. Each body is cut at 1000 chars by default; raise <code>max_body_chars</code> (up to 100000) for more.</td></tr>
 <tr><td><code>get_layout</code></td><td>Read</td><td>The split layout: mode, active pane, what each pane shows.</td></tr>
 <tr><td><code>set_layout</code></td><td>Control</td><td>Change the layout mode, which session each pane shows, and the focused pane. Needs control on each session you place or replace; panes you leave out or list unchanged need none.</td></tr>
 <tr><td><code>export_storage_state</code></td><td>Control</td><td>Save a session's login as a Playwright storageState file. You confirm and pick the file; the agent gets only the path and counts. Never for production.</td></tr>

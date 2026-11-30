@@ -1036,7 +1036,7 @@ export function buildTools(): ToolDef[] {
     def({
       name: 'send_request_as',
       description:
-        "Send one HTTP request as several sessions (each with its own cookies) and compare. Best for permission checks. GET/HEAD/OPTIONS need read, other methods need control. Set-Cookie updates the session.",
+        "Send one HTTP request as several sessions (each with its own cookies) and compare. Best for permission checks. GET/HEAD/OPTIONS need read, other methods need control. Set-Cookie updates the session. Bodies are cut to max_body_chars (default 1000).",
       shape: {
         sessions: z.array(SessionArg).min(1).max(8),
         include_no_session: z.boolean().default(false),
@@ -1050,7 +1050,7 @@ export function buildTools(): ToolDef[] {
           .optional(),
         body: z.string().max(1024 * 1024).optional(),
         follow_redirects: z.boolean().default(false),
-        max_body_chars: z.number().int().min(0).max(100_000).default(4000),
+        max_body_chars: z.number().int().min(0).max(100_000).default(1000),
         timeout_ms: Timeout(15_000, 60_000)
       },
       annotations: WRITE,

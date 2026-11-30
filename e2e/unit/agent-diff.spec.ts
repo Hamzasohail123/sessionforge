@@ -28,7 +28,14 @@ test('columnOut: textual body cut, binary summarised', () => {
     { name: 'A', sessionId: 'x', status: 200, headers: { 'content-type': 'application/json' }, bodyText: '0123456789', bytes: 10 },
     4
   )
-  expect(t).toMatchObject({ body: '0123', body_truncated: true, status: 200 })
+  expect(t).toMatchObject({ body: '0123', body_truncated: true, body_chars: 10, status: 200 })
+  expect(t.body_note).toContain('max_body_chars')
+  const whole = columnOut(
+    { name: 'A', sessionId: 'x', status: 200, headers: { 'content-type': 'application/json' }, bodyText: '0123', bytes: 4 },
+    4
+  )
+  expect(whole).not.toHaveProperty('body_truncated')
+  expect(whole).not.toHaveProperty('body_note')
   const b = columnOut({ name: 'A', sessionId: 'x', status: 200, headers: { 'content-type': 'image/png' }, bodyText: '', bytes: 99 }, 4)
   expect(b.body).toBe('[binary 99 bytes, image/png]')
 })

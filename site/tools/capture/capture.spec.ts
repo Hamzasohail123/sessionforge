@@ -413,13 +413,22 @@ function xRootRegion(region: { x: number; y: number; width: number; height: numb
 
 const HANDOFF = join(SHOTS, 'handoff')
 
+/** The e2e Save dir: any path the app shows reads like a user's project (no home dir, no random tmp name). */
+const SAVE_ROOT = '/tmp/northwind-app'
+const SAVE_DIR = join(SAVE_ROOT, 'playwright', '.auth')
+async function resetSaveDir(): Promise<void> {
+  await rm(SAVE_ROOT, { recursive: true, force: true })
+  await mkdir(SAVE_DIR, { recursive: true })
+}
+
 test('handoff', async () => {
   test.skip(!process.env.SF_CAPTURE_DISPLAY, 'needs SF_CAPTURE_DISPLAY (the session menu is a native menu)')
   await rm(HANDOFF, { recursive: true, force: true })
   await mkdir(HANDOFF, { recursive: true })
   const rbac = await rbacDemo()
   await rbac.start(false)
-  const saveDir = await mkdtemp(join(tmpdir(), 'sessionforge-capture-save-'))
+  await resetSaveDir()
+  const saveDir = SAVE_DIR
   const display = onCaptureDisplay(['--force-device-scale-factor=2'])
   const ctx = await launchApp({ ...display, env: { ...display.env, SESSIONFORGE_TEST_SAVE_DIR: saveDir } })
   let client: Client | undefined
@@ -494,7 +503,7 @@ test('handoff', async () => {
     await client?.close().catch(() => undefined)
     await teardown(ctx)
     await rbac.stop()
-    await rm(saveDir, { recursive: true, force: true })
+    await rm(SAVE_ROOT, { recursive: true, force: true })
   }
 })
 
@@ -507,8 +516,13 @@ function recorder(ctx: AppCtx) {
     views: Array<{ file: string; x: number; y: number; width: number; height: number }>
   }> = []
   let running = true
+  let paused = false
   const loop = (async () => {
     while (running) {
+      if (paused) {
+        await sleep(50)
+        continue
+      }
       const t = Date.now()
       const name = `f${String(frames.length).padStart(5, '0')}`
       // The shell and each visible pane view as separate JPEGs (q92, faster than PNG); encode-video.mjs composites them.
@@ -537,6 +551,13 @@ function recorder(ctx: AppCtx) {
   return {
     frames,
     mark: () => Date.now(),
+    /** No frames while paused (the Playwright runs and the exports are not on camera) */
+    pause: () => {
+      paused = true
+    },
+    resume: () => {
+      paused = false
+    },
     stop: async () => {
       running = false
       await loop
@@ -561,19 +582,38 @@ function runPlaywright(dir: string): Promise<{ code: number | null; out: string 
 }
 
 /**
- * The terminal card for the video: the command and its real output. Only two edits: Playwright's "Call log"
- * block is left out (it repeats the received text), and the project's absolute path becomes "." (no home path).
+ * The terminal card for the video: the command and its real output (run-*.log keeps it whole). The edits:
+ * ANSI colour codes are stripped, Playwright's "Call log" block is left out (it repeats the received text),
+ * the project's absolute path becomes "." (no home path), and the received-string diff keeps its first
+ * 6 lines plus one "+ …" line (the page's whole text would not fit). The site caption says it is trimmed.
  */
 function terminalCard(dir: string, out: string): string {
   const lines = ['$ npx playwright test']
   let inCallLog = false
+  let received = -1
   for (const raw of out.replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g'), '').split('\n')) {
     const line = raw.split(dir).join('.').trimEnd()
     if (/^\s*Call log:/.test(line)) inCallLog = true
     else if (inCallLog && /^\s*>?\s*\d+ \|/.test(line)) inCallLog = false
-    if (!inCallLog && line.trim() !== '') lines.push(line)
+    if (inCallLog || line.trim() === '') continue
+    if (/^\s*\+ Received string/.test(line)) received = 0
+    else if (received >= 0 && /^\s*\+( |$)/.test(line)) {
+      received++
+      if (received === 7) lines.push(line.replace(/\+.*/, '+ …'))
+      if (received > 6) continue
+    } else if (received >= 0 && !/^\s*- /.test(line)) received = -1
+    lines.push(line)
   }
   return lines.join('\n')
+}
+
+/** One agent call as the video's agent card shows it: built only from the real arguments and result. */
+interface AgentCall {
+  t0: number
+  t1: number
+  tool: string
+  label: string
+  result: string
 }
 
 test('video', async () => {
@@ -581,14 +621,15 @@ test('video', async () => {
   await mkdir(FRAMES, { recursive: true })
   const rbac = await rbacDemo()
   await rbac.start(false)
-  const saveDir = await mkdtemp(join(tmpdir(), 'sessionforge-capture-save-'))
+  await resetSaveDir()
   // Inside the repo so the generated spec resolves @playwright/test from node_modules
   const proj = join(projectRoot, 'test-results', 'sf-capture-playwright')
-  const display = onCaptureDisplay([])
-  const ctx = await launchApp({ ...display, env: { ...display.env, SESSIONFORGE_TEST_SAVE_DIR: saveDir } })
+  // 1280x720 CSS px at scale 1.25: 1600x900 frames, placed 1:1 in the 1920x1080 video
+  const display = onCaptureDisplay(['--force-device-scale-factor=1.25'])
+  const ctx = await launchApp({ ...display, env: { ...display.env, SESSIONFORGE_TEST_SAVE_DIR: SAVE_DIR } })
   let client: Client | undefined
   try {
-    await setContentSize(ctx.app, 1280, 800)
+    await setContentSize(ctx.app, 1280, 720)
     const base = rbac.base()
     const admin = await rbacSession(ctx, base, 'Admin', 'admin', COLOR.blue)
     const customer = await rbacSession(ctx, base, 'Customer', 'customer', COLOR.green)
@@ -605,90 +646,110 @@ test('video', async () => {
     client = await demoClient(ctx)
     await assertLocalOnly(ctx)
 
+    // No update banner on camera
+    if (await ctx.page.locator('[data-testid="update-notice"]').count()) await ctx.page.click('[data-testid="update-later"]')
+    await expect(ctx.page.locator('[data-testid="update-notice"]')).toHaveCount(0)
+    // Pane rects (CSS px of the window content) for the video's camera moves
+    const rects: Record<string, { x: number; y: number; width: number; height: number }> = {
+      admin: await boxOf(ctx, 'pane-pane-1'),
+      customer: await boxOf(ctx, 'pane-pane-2')
+    }
+
     const rec = recorder(ctx)
     const marks: Record<string, number> = {}
-    // Captions (shown from t until the next one) and terminal cards (replace the frames from..to)
-    const captions: Array<{ t: number; text: string }> = []
-    const cards: Array<{ from: number; to: number; file: string; hold: number; caption: string }> = []
-    const caption = (text: string) => captions.push({ t: rec.mark(), text })
-    marks.start = rec.mark()
-    caption('Admin and Customer, each logged in to the same app')
-    await sleep(3000)
-
-    caption('An agent opens /admin/billing as both roles')
-    await call(client, 'list_sessions')
-    await sleep(500)
-    for (const session of ['Admin', 'Customer']) {
-      const r = await call(client, 'open', { session, url: `${base}/admin/billing` })
-      expect(r.isError, r.text).toBe(false)
-      await sleep(900)
+    const calls: AgentCall[] = []
+    const agentCall = async (tool: string, args: Record<string, unknown>, show?: (r: Awaited<ReturnType<typeof call>>) => { label: string; result: string }) => {
+      const t0 = rec.mark()
+      const r = await call(client!, tool, args)
+      const t1 = rec.mark()
+      if (show) calls.push({ t0, t1, tool, ...show(r) })
+      return r
     }
-    await sleep(1800)
+    const path = (url: string) => new URL(url).pathname
 
-    const sent = await call(client, 'send_request_as', { sessions: ['Admin', 'Customer'], url: `${base}/api/admin/billing` })
+    marks.setup = rec.mark()
+    await sleep(5500)
+
+    // The agent run: both roles on billing, the API as both, then assert per role
+    marks.agent = rec.mark()
+    expect((await agentCall('list_sessions', {})).isError).toBe(false)
+    for (const session of ['Admin', 'Customer']) {
+      const url = `${base}/admin/billing`
+      const r = await agentCall('open', { session, url }, (r) => ({ label: `open ${session} ${path(url)}`, result: r.isError ? '✗' : '✓' }))
+      expect(r.isError, r.text).toBe(false)
+      if (session === 'Customer') marks.customerOpen = calls.at(-1)!.t1
+      await sleep(700)
+    }
+    // The real status of each column
+    const status = (text: string, name: string) => new RegExp(`${name}\\D*(\\d{3})`).exec(text)?.[1]
+    const api = `${base}/api/admin/billing`
+    const sent = await agentCall('send_request_as', { sessions: ['Admin', 'Customer'], url: api }, (r) => ({
+      label: `send_request_as ${path(api)}`,
+      result: `Admin ${status(r.text, 'Admin')} · Customer ${status(r.text, 'Customer')}`
+    }))
     expect(sent.isError, sent.text).toBe(false)
-    // The caption quotes the real status of each column
-    const status = (name: string) => new RegExp(`${name}\\D*(\\d{3})`).exec(sent.text)?.[1]
-    expect([status('Admin'), status('Customer')], sent.text).toEqual(['200', '200'])
-    caption(`send_request_as /api/admin/billing: Admin ${status('Admin')}, Customer ${status('Customer')}`)
-    await sleep(3200)
-
-    const pass = await call(client, 'assert', { session: 'Admin', name: 'Admin sees invoices', text_visible: 'INV-1001' })
+    expect([status(sent.text, 'Admin'), status(sent.text, 'Customer')], sent.text).toEqual(['200', '200'])
+    await sleep(900)
+    const verdict = (r: Awaited<ReturnType<typeof call>>) => String((r.json as { result?: string } | null)?.result ?? 'error').toUpperCase()
+    const pass = await agentCall('assert', { session: 'Admin', name: 'Admin sees invoices', text_visible: 'INV-1001' }, (r) => ({ label: 'assert Admin "INV-1001"', result: verdict(r) }))
     expect(pass.json).toMatchObject({ result: 'pass' })
-    const failed = await call(client, 'assert', { session: 'Customer', name: 'Customer is forbidden', text_visible: 'Forbidden', timeout_ms: 2000 })
+    await sleep(500)
+    const failed = await agentCall('assert', { session: 'Customer', name: 'Customer is forbidden', text_visible: 'Forbidden', timeout_ms: 1000 }, (r) => ({ label: 'assert Customer "Forbidden"', result: verdict(r) }))
     expect(failed.json).toMatchObject({ result: 'fail' })
-    marks.assert = rec.mark()
-    caption('assert: Admin PASS. Customer FAIL, it should see "Forbidden"')
-    await sleep(3200)
+    marks.assert = calls.at(-1)!.t1
+    // The zoom hold; encode-video.mjs uses up to marks.assert + 6500 ms
+    await sleep(7000)
 
-    caption('Settings → MCP Server → Activity: the Test report')
+    // Off camera: both logins and the spec, from the agent (the Save dialog is the e2e stub)
+    rec.pause()
+    for (const session of ['Admin', 'Customer']) {
+      const r = await call(client, 'export_storage_state', { session })
+      expect(r.isError, r.text).toBe(false)
+    }
+    const spec = await call(client, 'export_playwright_test', { sessions: ['Admin', 'Customer'], test_name: 'Billing is admin-only' })
+    expect(spec.isError, spec.text).toBe(false)
+    const specText = unwrapUntrusted(spec.text)
+    expect(specText).toContain('test("Billing is admin-only"')
+    // The exported files, laid out as the spec header says: tests/ and playwright/.auth/
+    const saved = (await readdir(SAVE_DIR)).sort()
+    expect(saved).toEqual(['admin.json', 'customer.json'])
+    await rm(proj, { recursive: true, force: true })
+    await mkdir(join(proj, 'tests'), { recursive: true })
+    await mkdir(join(proj, 'playwright', '.auth'), { recursive: true })
+    await writeFile(join(proj, 'tests', 'billing-is-admin-only.spec.ts'), specText)
+    for (const f of saved) await copyFile(join(SAVE_DIR, f), join(proj, 'playwright', '.auth', f))
+    await writeFile(join(proj, 'playwright.config.ts'), "import { defineConfig } from '@playwright/test'\nexport default defineConfig({ testDir: './tests', outputDir: './pw-output', use: { browserName: 'chromium' }, workers: 1 })\n")
+    await writeFile(join(FRAMES, 'exported.spec.ts'), specText)
+    const exports = saved.map((f) => `playwright/.auth/${f}`)
+    // Let any export toast fade before the camera is back
+    await sleep(4500)
+    rec.resume()
+
+    // Settings → MCP Server → Activity: the Test report
     await ctx.page.click('[data-testid="open-settings"]')
     await ctx.page.waitForSelector('[data-testid="settings-dialog"]')
     await ctx.page.click('[data-testid="settings-nav-agent"]')
     await ctx.page.click('[data-testid="settings-subtab-activity"]')
     await ctx.page.waitForSelector('[data-testid="report-row"]')
+    await sleep(300)
+    rects.report = await boxOf(ctx, 'report-card')
     marks.report = rec.mark()
-    await sleep(3200)
-
-    caption('Export the run as a Playwright test, and both logins')
-    await ctx.page.click('[data-testid="export-spec"]')
-    await ctx.page.getByText('Saved the Playwright test').first().waitFor()
-    await sleep(2200)
-    await ctx.page.click('[data-testid="settings-nav-sessions"]')
-    await sleep(900)
-    for (const s of [admin, customer]) {
-      await ctx.page.click(`[data-testid="session-export-${s.id}"]`)
-      await sleep(1300)
-    }
-    await sleep(800)
+    await sleep(3800)
     await closeSettings(ctx)
-    await sleep(600)
 
-    // The exported files, laid out as the spec header says: tests/ and playwright/.auth/
-    const saved = (await readdir(saveDir)).sort()
-    const specFile = saved.find((f) => f.endsWith('.spec.ts'))
-    expect(specFile, saved.join(', ')).toBeTruthy()
-    expect(saved).toEqual(expect.arrayContaining(['admin.json', 'customer.json']))
-    await rm(proj, { recursive: true, force: true })
-    await mkdir(join(proj, 'tests'), { recursive: true })
-    await mkdir(join(proj, 'playwright', '.auth'), { recursive: true })
-    await copyFile(join(saveDir, specFile!), join(proj, 'tests', specFile!))
-    for (const f of ['admin.json', 'customer.json']) await copyFile(join(saveDir, f), join(proj, 'playwright', '.auth', f))
-    await writeFile(join(proj, 'playwright.config.ts'), "import { defineConfig } from '@playwright/test'\nexport default defineConfig({ testDir: './tests', outputDir: './pw-output', use: { browserName: 'chromium' }, workers: 1 })\n")
-    await copyFile(join(saveDir, specFile!), join(FRAMES, 'exported.spec.ts'))
-
-    const run1From = rec.mark()
+    rec.pause()
     const run1 = await runPlaywright(proj)
     expect(run1.code, run1.out).not.toBe(0)
     expect(run1.out).toMatch(/1 failed/)
+    expect(run1.out).toContain('Billing is admin-only')
     await writeFile(join(FRAMES, 'run-1.txt'), terminalCard(proj, run1.out))
     await writeFile(join(FRAMES, 'run-1.log'), run1.out)
-    cards.push({ from: run1From, to: rec.mark(), file: 'run-1.txt', hold: 7000, caption: 'npx playwright test fails: the Customer still sees billing' })
+    rec.resume()
 
     // The fix: the demo app restarts with FIXED=1 on the same port
-    caption('Fix the bug (FIXED=1). The Customer now gets "Forbidden"')
     await rbac.stop()
     await rbac.start(true)
+    marks.fixed = rec.mark()
     const reloaded = await call(client, 'reload', { session: 'Customer' })
     expect(reloaded.isError, reloaded.text).toBe(false)
     await waitFor(
@@ -696,26 +757,26 @@ test('video', async () => {
       10_000,
       'Customer pane shows Forbidden'
     )
-    marks.fixed = rec.mark()
     await sleep(3200)
 
-    const run2From = rec.mark()
+    rec.pause()
     const run2 = await runPlaywright(proj)
     expect(run2.code, run2.out).toBe(0)
     expect(run2.out).toMatch(/1 passed/)
     await writeFile(join(FRAMES, 'run-2.txt'), terminalCard(proj, run2.out))
     await writeFile(join(FRAMES, 'run-2.log'), run2.out)
-    cards.push({ from: run2From, to: rec.mark(), file: 'run-2.txt', hold: 6000, caption: 'Same spec, same logins: 1 passed' })
+    const cards = [{ name: 'run-1', file: 'run-1.txt' }, { name: 'run-2', file: 'run-2.txt' }]
     marks.end = rec.mark()
     const frames = await rec.stop()
     await assertLocalOnly(ctx)
-    await writeFile(join(FRAMES, 'frames.json'), JSON.stringify({ marks, captions, cards, frames }, null, 2))
+    expect(calls.map((c) => c.result)).toEqual(['✓', '✓', 'Admin 200 · Customer 200', 'PASS', 'FAIL'])
+    await writeFile(join(FRAMES, 'frames.json'), JSON.stringify({ version: 2, scale: 1.25, marks, calls, rects, exports, cards, frames }, null, 2))
     expect(frames.length).toBeGreaterThan(60)
   } finally {
     await client?.close().catch(() => undefined)
     await teardown(ctx)
     await rbac.stop()
-    await rm(saveDir, { recursive: true, force: true })
+    await rm(SAVE_ROOT, { recursive: true, force: true })
   }
 })
 

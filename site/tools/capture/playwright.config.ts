@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test'
 // Website captures only (never part of CI: the root config's testDir is e2e/).
-// Run: npm run electron:build && npm run rebuild:native && npx playwright test -c site/tools/capture/playwright.config.ts
+// Run: bash site/tools/make-demo-video.sh (the demo video, see its header), or for everything:
+// npm run electron:build && npm run rebuild:native && npx playwright test -c site/tools/capture/playwright.config.ts
 export default defineConfig({
   testDir: '.',
   testMatch: 'capture.spec.ts',

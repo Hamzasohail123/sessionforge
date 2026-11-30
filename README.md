@@ -23,7 +23,7 @@ SessionForge is the logged-in browser for coding agents. Sign in as Admin, Custo
 
 </div>
 
-![SessionForge demo, a real recording: an agent opens /admin/billing as Admin and Customer, assert fails for Customer, the run is exported as a Playwright test that fails, and after the fix the same test passes.](./docs/release/demo.gif)
+![SessionForge demo, a real recording: an agent opens billing as Admin and Customer in a sample billing app, the Customer wrongly sees every company's invoices and assert fails, the run is exported as a Playwright test that fails, and after the fix the Customer gets a 403 and the same test passes.](./docs/release/demo.gif)
 
 Get notified of new versions: on GitHub click **Watch → Custom → Releases**. SessionForge v0.1.1 and later also tell you when an update is out (Settings → General → Check for updates).
 
@@ -184,7 +184,7 @@ To try it without your own app, run the sample in [examples/rbac-demo](./example
 
 ### Playwright hand-off
 
-![Admin and Customer side by side on /admin/billing of examples/rbac-demo, both panes with the yellow Agent label: the Customer pane wrongly lists the invoices INV-1001 and INV-1002.](./site/assets/shots/handoff-split-1440.webp)
+![Admin and Customer side by side on /admin/billing of examples/rbac-demo, both panes with the yellow Agent label: the Customer pane wrongly lists every company's invoices (INV-1001 to INV-1006).](./site/assets/shots/handoff-split-1440.webp)
 
 ![Settings → MCP Server → Activity: the Test report with 1 passed, 1 failed (Customer is forbidden: FAIL, Admin sees invoices: PASS), Export CSV… and Clear, and the Playwright test card with Admin and Customer checked and Export Playwright test…, and the agent activity log with the assert, send_request_as and export calls.](./site/assets/shots/handoff-activity-modal-1x.webp)
 

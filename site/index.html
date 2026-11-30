@@ -205,13 +205,13 @@
   <section class="demo container" aria-label="Demo video">
     <figure class="frame">
       <div class="frame-bar" aria-hidden="true"><i></i><i></i><i></i><span>SessionForge</span></div>
-      <video data-autoplay muted loop playsinline controls preload="metadata" width="1280" height="800"
+      <video data-autoplay muted loop playsinline controls preload="metadata" width="1280" height="720"
         poster="assets/video/demo-poster.webp" aria-label="SessionForge demo" aria-describedby="demo-desc">
         <source src="assets/video/demo.webm" type="video/webm">
         <source src="assets/video/demo.mp4" type="video/mp4">
       </video>
     </figure>
-    <p class="caption" id="demo-desc">A real recording, no sound, about 47 seconds, on examples/rbac-demo. An agent connected over MCP opens the billing page as Admin and Customer, gets 200 for both from the billing API, and <code>assert</code> fails for Customer. The run and both logins are exported, and <code>npx playwright test</code> fails. After the fix the Customer sees "Forbidden" and the same test passes. The terminal frames show that command's real output.</p>
+    <p class="caption" id="demo-desc">A real recording, no sound, about 41 seconds, on examples/rbac-demo. An agent connected over MCP opens billing as Admin and Customer, both get 200 from the billing API, and <code>assert</code> fails for Customer. The run is exported as a Playwright test that fails; after the fix the Customer gets a 403 and the same test passes. Terminal frames are that command's real output, trimmed.</p>
   </section>
 
   <nav class="platforms container" aria-label="Platforms">
@@ -279,7 +279,7 @@ test("Billing is admin-only", async ({ browser, baseURL }) =&gt; {
     <div class="container">
       <figure class="frame reveal">
         <div class="frame-bar" aria-hidden="true"><i></i><i></i><i></i><span>Admin · Customer on /admin/billing</span></div>
-        <a class="zoom" href="assets/shots/handoff-split.webp" data-zoom><img src="assets/shots/handoff-split-1440.webp" srcset="assets/shots/handoff-split-1440.webp 1440w, assets/shots/handoff-split.webp 2880w" sizes="(min-width: 1248px) 1200px, calc(100vw - 40px)" width="1440" height="900" loading="lazy" decoding="async" alt="Admin and Customer side by side on the billing page of examples/rbac-demo, both pane headers with the yellow Agent label and a Stop button. The Customer pane wrongly lists invoices INV-1001 and INV-1002."></a>
+        <a class="zoom" href="assets/shots/handoff-split.webp" data-zoom><img src="assets/shots/handoff-split-1440.webp" srcset="assets/shots/handoff-split-1440.webp 1440w, assets/shots/handoff-split.webp 2880w" sizes="(min-width: 1248px) 1200px, calc(100vw - 40px)" width="1440" height="900" loading="lazy" decoding="async" alt="Admin and Customer side by side on the billing page of examples/rbac-demo, both pane headers with the yellow Agent label and a Stop button. The Customer pane wrongly lists every company's invoices (INV-1001 to INV-1006)."></a>
       </figure>
     </div>
     <div class="container">

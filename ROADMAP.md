@@ -78,6 +78,7 @@ Not in v1: arbitrary JavaScript evaluation, file uploads, downloads, CDP, cross-
   extension on the Chrome Web Store; a 45-second demo.
 - v0.2.0: the sample app under `examples/rbac-demo` for the demo.
 - v0.2.1: fixes from the first real-user run.
+- v0.2.2: fewer tokens per call.
 - Later, once there is traction: Apple Developer ID signing and notarization, Windows code signing.
 
 ## Later (evaluating)

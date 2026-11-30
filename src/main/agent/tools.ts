@@ -62,21 +62,21 @@ import type { LocatorDescriptor } from './page-scripts'
 
 // ---------------------------------------------------------------- shared inputs (§9.1)
 
-const SessionArg = z.string().trim().min(1).max(200).describe('Session name (case-insensitive) or id, from list_sessions')
-const TabArg = z.string().uuid().optional().describe('Tab id from list_sessions; default: the tab shown in a pane')
-const RefArg = z.string().regex(/^e\d{1,9}$/).optional().describe('Element ref from snapshot, e.g. "e12"')
+const SessionArg = z.string().trim().min(1).max(200)
+const TabArg = z.string().uuid().optional()
+const RefArg = z.string().regex(/^e\d{1,9}$/).optional().describe('Ref from snapshot, e.g. e12')
 const SelectorArg = z
   .string()
   .min(1)
   .max(1000)
   .optional()
-  .describe('CSS selector (searches open shadow roots and same-origin iframes)')
+  .describe('CSS selector (open shadow roots, same-origin iframes)')
 const PaneArg = z.number().int().min(1).max(4)
-const Cursor = z.number().int().min(0).optional().describe('next_cursor from the previous call')
+const Cursor = z.number().int().min(0).optional().describe('next_cursor from last call')
 const ModeArg = z.enum(['single', 'columns', 'rows', 'grid'])
 const AgentUrl = z.string().max(8192).refine(isHttpUrl, 'Only http:// and https:// URLs')
 const Timeout = (def: number, max: number) => z.number().int().min(100).max(max).default(def)
-const WaitUntil = z.enum(['load', 'none']).default('load').describe("'load' waits for the page to finish loading")
+const WaitUntil = z.enum(['load', 'none']).default('load').describe('load: wait for page load')
 
 // ---------------------------------------------------------------- tool plumbing
 
@@ -228,7 +228,7 @@ export function buildTools(): ToolDef[] {
     def({
       name: 'list_sessions',
       description:
-        "List the user's browser sessions (already logged in) with their tabs and your access (read or control). Call this first and use sessions by name.",
+        "List the user's logged-in sessions, their tabs and your access (read or control). Call this first. Other tools take session (name, case-insensitive, or id) and an optional tab id (default: the tab shown in a pane).",
       shape: {},
       annotations: READ,
       prepare: () => ({ sessions: [], control: false }),
@@ -271,11 +271,11 @@ export function buildTools(): ToolDef[] {
     def({
       name: 'open',
       description:
-        'Open a URL in a session and show it in a pane (reuses the session tab unless new_tab). Needs control access. Call list_sessions first.',
+        'Open a URL in a session and show it in a pane (reuses its tab unless new_tab). Needs control.',
       shape: {
         session: SessionArg,
         url: AgentUrl,
-        pane: PaneArg.optional().describe('Pane 1-4 (default: chosen automatically)'),
+        pane: PaneArg.optional().describe('Pane 1-4 (default: auto)'),
         new_tab: z.boolean().default(false),
         wait_until: WaitUntil,
         timeout_ms: Timeout(15_000, 60_000)
@@ -335,7 +335,7 @@ export function buildTools(): ToolDef[] {
 
     def({
       name: 'navigate',
-      description: 'Navigate a session tab to a URL. Needs control access. Call list_sessions first.',
+      description: 'Navigate a session tab to a URL. Needs control.',
       shape: { session: SessionArg, tab: TabArg, url: AgentUrl, wait_until: WaitUntil, timeout_ms: Timeout(15_000, 60_000) },
       annotations: WRITE,
       prepare: (b, a) => {
@@ -366,7 +366,7 @@ export function buildTools(): ToolDef[] {
 
     def({
       name: 'back',
-      description: 'Go back in a session tab history. Needs control access.',
+      description: "Go back in a session tab's history. Needs control.",
       shape: { session: SessionArg, tab: TabArg, wait_until: WaitUntil, timeout_ms: Timeout(15_000, 60_000) },
       annotations: WRITE,
       prepare: (b, a) => {
@@ -393,7 +393,7 @@ export function buildTools(): ToolDef[] {
 
     def({
       name: 'reload',
-      description: 'Reload a session tab. Needs control access.',
+      description: 'Reload a session tab. Needs control.',
       shape: {
         session: SessionArg,
         tab: TabArg,
@@ -423,7 +423,7 @@ export function buildTools(): ToolDef[] {
     def({
       name: 'snapshot',
       description:
-        'Compact outline of the page with stable element refs for click/type/select/press. Prefer this over screenshot. Needs read access.',
+        'Compact page outline with element refs for click/type/select/press. Prefer this over screenshot. Needs read.',
       shape: {
         session: SessionArg,
         tab: TabArg,
@@ -460,7 +460,7 @@ export function buildTools(): ToolDef[] {
     def({
       name: 'click',
       description:
-        'Click an element (ref from snapshot, or a CSS selector) with a real mouse event. The tab must be shown in a pane. Needs control access.',
+        'Click an element by ref or selector. The tab must be shown in a pane. Needs control.',
       shape: {
         session: SessionArg,
         tab: TabArg,
@@ -509,7 +509,7 @@ export function buildTools(): ToolDef[] {
     def({
       name: 'type',
       description:
-        'Type text into a text field (ref or selector); clears it first unless clear is false; submit presses Enter. The tab must be shown in a pane. Needs control access.',
+        'Type into a text field (ref or selector); clears it unless clear: false; submit presses Enter. The tab must be shown in a pane. Needs control.',
       shape: {
         session: SessionArg,
         tab: TabArg,
@@ -586,7 +586,7 @@ export function buildTools(): ToolDef[] {
 
     def({
       name: 'select',
-      description: 'Choose option(s) of a <select> by value or label (ref or selector). Needs control access.',
+      description: 'Choose <select> option(s) by value or label. Needs control.',
       shape: {
         session: SessionArg,
         tab: TabArg,
@@ -618,7 +618,7 @@ export function buildTools(): ToolDef[] {
     def({
       name: 'press',
       description:
-        'Press one key (Enter, Tab, Escape, arrows, a character…) optionally with Shift, or Control/Meta with a, z, y, Enter. Optional ref/selector is focused first. Needs control access.',
+        'Press one key (Enter, Tab, Escape, arrows, a character…), optionally with Shift, or Control/Meta with a, z, y, Enter. Focuses ref/selector first. Needs control.',
       shape: {
         session: SessionArg,
         tab: TabArg,
@@ -673,7 +673,7 @@ export function buildTools(): ToolDef[] {
     def({
       name: 'wait_for',
       description:
-        'Wait until text or a selector is present (or absent), the URL contains a string, or the network is idle. Give exactly one condition. Needs read access.',
+        'Wait for text or a selector (or its absence), a URL substring, or network idle. Give exactly one condition. Needs read.',
       shape: {
         session: SessionArg,
         tab: TabArg,
@@ -754,7 +754,7 @@ export function buildTools(): ToolDef[] {
     def({
       name: 'assert',
       description:
-        "Check one condition in a session tab and get PASS or FAIL with a screenshot. Retries until timeout_ms. A FAIL is a result, not an error: report it, don't retry. Needs read access.",
+        "Check one condition in a session tab: PASS or FAIL with a screenshot, retried until timeout_ms. A FAIL is a result, not an error: report it, don't retry. Needs read.",
       shape: {
         session: SessionArg,
         tab: TabArg,
@@ -895,7 +895,7 @@ export function buildTools(): ToolDef[] {
     def({
       name: 'screenshot',
       description:
-        'PNG of a session tab, or of all panes (all_panes: true). Use snapshot for reading pages; this is for visual checks. Needs read access.',
+        'PNG of a session tab or of all panes, for visual checks; read pages with snapshot. Needs read.',
       shape: {
         session: SessionArg.optional(),
         tab: TabArg,
@@ -978,7 +978,7 @@ export function buildTools(): ToolDef[] {
 
     def({
       name: 'console_logs',
-      description: 'Console messages of a session tab (since the bridge was enabled). Use since: next_cursor to get only new ones. Needs read access.',
+      description: 'Console messages of a session tab since the bridge was enabled; since: next_cursor gets only new ones. Needs read.',
       shape: {
         session: SessionArg,
         tab: TabArg,
@@ -1003,7 +1003,7 @@ export function buildTools(): ToolDef[] {
     def({
       name: 'network_log',
       description:
-        'Requests made by a session tab (since the bridge was enabled), with status and timing; secrets in headers are redacted. Needs read access.',
+        'Requests of a session tab since the bridge was enabled, with status and timing; secrets in headers are redacted. Needs read.',
       shape: {
         session: SessionArg,
         tab: TabArg,
@@ -1036,7 +1036,7 @@ export function buildTools(): ToolDef[] {
     def({
       name: 'send_request_as',
       description:
-        "Send one HTTP request as several sessions (each with its own cookies) and compare. Best for permission checks. GET/HEAD/OPTIONS need read, other methods need control. Set-Cookie updates the session.",
+        'Send one HTTP request as several sessions (own cookies each) and compare, for permission checks. GET/HEAD/OPTIONS need read, others control. Set-Cookie updates the session. Bodies are cut to max_body_chars (default 1000).',
       shape: {
         sessions: z.array(SessionArg).min(1).max(8),
         include_no_session: z.boolean().default(false),
@@ -1050,7 +1050,7 @@ export function buildTools(): ToolDef[] {
           .optional(),
         body: z.string().max(1024 * 1024).optional(),
         follow_redirects: z.boolean().default(false),
-        max_body_chars: z.number().int().min(0).max(100_000).default(4000),
+        max_body_chars: z.number().int().min(0).max(100_000).default(1000),
         timeout_ms: Timeout(15_000, 60_000)
       },
       annotations: WRITE,
@@ -1148,7 +1148,7 @@ export function buildTools(): ToolDef[] {
     def({
       name: 'set_layout',
       description:
-        'Change the split layout: mode (single/columns/rows/grid), which session each pane shows, and the focused pane. Needs control on each session you place or replace; panes you leave out or list unchanged need none.',
+        'Change the split layout: mode, the session in each pane, the focused pane. Needs control on each session you place or replace; unchanged panes need none.',
       shape: {
         mode: ModeArg.optional(),
         panes: z
@@ -1232,7 +1232,7 @@ export function buildTools(): ToolDef[] {
     def({
       name: 'export_storage_state',
       description:
-        "Save this session's login (cookies + localStorage of open tabs) as a Playwright storageState file. The user confirms and picks the file; you get only the path and counts. The file holds live logins in plain text: don't read, print or commit it. Needs control; never for production.",
+        "Save this session's login (cookies + localStorage of open tabs) as a Playwright storageState file. The user confirms and picks the file; you get only its path and counts. It holds live logins in plain text: don't read, print or commit it. Needs control; never for production.",
       shape: { session: SessionArg },
       annotations: WRITE,
       prepare: (b, a) => {
@@ -1312,7 +1312,7 @@ export function buildTools(): ToolDef[] {
     def({
       name: 'export_playwright_test',
       description:
-        "Turn your recorded steps (open, click, type, assert…) into a Playwright .spec.ts and return its text. Save it in the project's tests folder yourself. Logins come from storageState files the user exports. Needs read access. Beta: review its locators and step order.",
+        "Turn your recorded steps into a Playwright .spec.ts and return its text; save it in the project's tests folder. Logins come from storageState files the user exports. Needs read. Beta: review its locators and step order.",
       shape: {
         sessions: z.array(SessionArg).min(1).max(8).optional().describe('Default: every session with recorded steps'),
         last_steps: z.number().int().min(1).max(300).optional().describe('Only the newest n steps'),

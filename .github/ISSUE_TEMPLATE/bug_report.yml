@@ -12,7 +12,7 @@ body:
     attributes:
       label: SessionForge version
       description: Settings → About, or `list_sessions` → `sessionforge_version`
-      placeholder: "0.2.1"
+      placeholder: "0.2.2"
     validations:
       required: true
   - type: dropdown

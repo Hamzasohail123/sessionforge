@@ -8,7 +8,7 @@ INSTALL
 UPDATE
   Web Store installs update by themselves.
   Unpacked: after pulling new code, chrome://extensions -> reload icon on SessionForge Import
-  (version 1.4.0; versions before 1.2.0 have no "Send to <session>" request button)
+  (version 1.4.1; versions before 1.2.0 have no "Send to <session>" request button)
 
 USE
   1. Log in to a site in Chrome

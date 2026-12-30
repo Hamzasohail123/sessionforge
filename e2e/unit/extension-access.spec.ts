@@ -6,11 +6,13 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import vm from 'node:vm'
+import { MULTI_TENANT } from '../../src/main/google-signin/domains'
 
 const extDir = join(__dirname, '..', '..', 'chrome-extension')
 const require_ = createRequire(__filename)
 const Access = require_(join(extDir, 'access.js')) as {
   CONSENT_VERSION: number
+  MULTI_TENANT: string[]
   hasConsent(area: unknown): Promise<boolean>
   recordConsent(area: unknown, now: number): Promise<void>
   baseDomain(hostname: string): string
@@ -87,6 +89,28 @@ test('baseDomain: a short site name under a two-letter TLD is the site, so its p
   expect(Access.siteDomain('https://www.gmx.de/')).toBe('gmx.de')
   expect(Access.siteDomain('https://www.bbc.co.uk/news')).toBe('bbc.co.uk')
   expect(Access.originsForDomains([Access.siteDomain('https://console.x.ai/')!])).toEqual(['*://*.x.ai/*'])
+})
+
+test('baseDomain: on shared hosting domains each tenant is its own site', () => {
+  const cases: Array<[string, string]> = [
+    ['foo.github.io', 'foo.github.io'],
+    ['a.foo.github.io', 'foo.github.io'],
+    ['a.b.vercel.app', 'b.vercel.app'],
+    ['my-app.netlify.app', 'my-app.netlify.app'],
+    ['x.proj.pages.dev', 'proj.pages.dev'],
+    ['app.herokuapp.com', 'app.herokuapp.com'],
+    ['github.io', 'github.io'],
+    // Not a shared host: a lookalike suffix is an ordinary domain
+    ['www.notgithub.io', 'notgithub.io']
+  ]
+  for (const [host, site] of cases) expect(Access.baseDomain(host), host).toBe(site)
+  expect(Access.siteDomain('https://foo.github.io/app')).toBe('foo.github.io')
+  expect(Access.originsForDomains(['foo.github.io'])).toEqual(['*://*.foo.github.io/*'])
+  expect(Access.originsForDomains([Access.siteDomain('https://a.b.vercel.app/')!])).toEqual(['*://*.b.vercel.app/*'])
+})
+
+test("the extension's MULTI_TENANT list is the app's list", () => {
+  expect(Access.MULTI_TENANT).toEqual(MULTI_TENANT)
 })
 
 test('grantQuery and parseGrantParams round-trip; bad links are refused', () => {

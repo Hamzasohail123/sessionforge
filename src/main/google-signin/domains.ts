@@ -4,7 +4,7 @@ import { isLoopbackHost } from '../agent/url-guard'
 export const MAX_LAUNCH_URL = 8192
 
 /** Hosting suffixes where every tenant is a different site; treated as public suffixes. */
-const MULTI_TENANT = [
+export const MULTI_TENANT = [
   'github.io',
   'vercel.app',
   'netlify.app',

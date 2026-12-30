@@ -26,6 +26,27 @@
     'ac', 'ad', 'co', 'com', 'ed', 'edu', 'go', 'gob', 'gov', 'gr', 'gv', 'lg', 'ltd', 'me', 'mil', 'ne', 'net',
     'nhs', 'nic', 'nom', 'or', 'org', 'plc', 'sch'
   ]);
+  // Shared hosting domains where each subdomain is a different site (foo.github.io, bar.github.io).
+  // A copy of MULTI_TENANT in src/main/google-signin/domains.ts; a unit spec keeps the two equal.
+  const MULTI_TENANT = [
+    'github.io',
+    'vercel.app',
+    'netlify.app',
+    'herokuapp.com',
+    'web.app',
+    'firebaseapp.com',
+    'pages.dev',
+    'workers.dev',
+    'appspot.com',
+    'azurewebsites.net',
+    'cloudfront.net',
+    'onrender.com',
+    'fly.dev',
+    'ngrok.io',
+    'ngrok-free.app',
+    'glitch.me',
+    'blogspot.com'
+  ];
 
   /** True only when the stored consent is for the current notice. */
   async function hasConsent(area) {
@@ -43,12 +64,18 @@
    * second-level label sits under a country code that uses them (co.uk, com.au, ne.jp). Site access is asked for
    * this domain and its subdomains, so it must cover the parent-domain cookies a site sets (.x.ai for
    * console.x.ai): Chrome hides cookies whose domain the granted pattern does not cover.
+   * On a shared hosting domain (MULTI_TENANT) the site is one label under it: foo.github.io, not github.io.
    */
   function baseDomain(hostname) {
     if (hostname === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(hostname) || hostname.includes(':')) {
       return hostname;
     }
     const labels = hostname.split('.');
+    for (const suffix of MULTI_TENANT) {
+      if (hostname.endsWith('.' + suffix)) {
+        return labels.slice(-(suffix.split('.').length + 1)).join('.');
+      }
+    }
     if (labels.length <= 2) return hostname;
     const last = labels[labels.length - 1];
     const second = labels[labels.length - 2];
@@ -124,6 +151,7 @@
 
   const api = {
     CONSENT_VERSION,
+    MULTI_TENANT,
     hasConsent,
     recordConsent,
     baseDomain,

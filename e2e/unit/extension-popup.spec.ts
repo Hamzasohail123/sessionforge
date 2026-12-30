@@ -509,6 +509,32 @@ test('parent-domain cookies: access is asked for the parent site, so its login c
   }
 })
 
+test('shared hosts: sending foo.github.io asks for and sends only foo.github.io cookies, not bar.github.io', async () => {
+  const jar = [
+    cookie('foo-login', '.foo.github.io', false),
+    cookie('foo-pref', 'foo.github.io', true),
+    cookie('foo-sub', 'docs.foo.github.io', true),
+    cookie('bar-login', '.bar.github.io', false),
+    cookie('bar-pref', 'bar.github.io', true)
+  ]
+  // Not granted: the request is for foo.github.io only
+  const p = boot({ granted: [], tab: { id: 4, url: 'https://foo.github.io/app', title: 'Foo' }, jar })
+  await ready(p)
+  expect(p.contains).toEqual([['*://*.foo.github.io/*']])
+  p.el('import-btn').click()
+  expect(p.requests).toEqual([['*://*.foo.github.io/*']])
+  await until(() => p.el('status').className === 'status success', 'send after grant')
+  const names = (q: ReturnType<typeof boot>) =>
+    q.posts()[0].body.storageState.cookies.map((x: { name: string; domain: string }) => `${x.name}@${x.domain}`).sort()
+  expect(names(p)).toEqual(['foo-login@.foo.github.io', 'foo-pref@foo.github.io', 'foo-sub@docs.foo.github.io'])
+  // Every host granted: the cookie query itself is narrowed to foo.github.io
+  const all = boot({ tab: { id: 4, url: 'https://foo.github.io/app', title: 'Foo' }, jar })
+  await ready(all)
+  all.el('import-btn').click()
+  await until(() => all.el('status').className === 'status success', 'send')
+  expect(names(all)).toEqual(['foo-login@.foo.github.io', 'foo-pref@foo.github.io', 'foo-sub@docs.foo.github.io'])
+})
+
 test('the cookie fake hides cookies of hosts that were not granted, like Chrome', async () => {
   // Only the subdomain granted: the parent-domain cookie is not returned
   const jar = [cookie('login', '.x.ai', false), cookie('pref', 'console.x.ai', true)]

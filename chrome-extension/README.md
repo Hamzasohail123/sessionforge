@@ -83,9 +83,12 @@ should work but haven't been tested. Firefox isn't supported: SessionForge only 
   labels (`console.x.ai` → `x.ai`, `www.gmx.de` → `gmx.de`), or three when a known second-level label
   such as `co`, `com`, `org`, `ac` or `ne` sits under a two-letter country code (`www.bbc.co.uk` →
   `bbc.co.uk`, `x.example.com.au` → `example.com.au`). The list is `SECOND_LEVEL` in `access.js`.
+  On shared hosting domains such as `github.io`, `vercel.app` or `pages.dev`, each tenant is its own
+  site: `a.foo.github.io` → `foo.github.io`, so Chrome's prompt asks for `foo.github.io` only and no
+  other `github.io` site's cookies are read. The list is `MULTI_TENANT` in `access.js`, a copy of the
+  one in `src/main/google-signin/domains.ts` (a unit test keeps them equal).
   Access covers the domain and its subdomains, so cookies a site sets on its parent domain are
-  included. On shared hosts such as `foo.github.io`, Chrome's prompt therefore asks for all `github.io`
-  sites; you see that in the prompt before you allow it.
+  included.
 
 ## Tips
 
